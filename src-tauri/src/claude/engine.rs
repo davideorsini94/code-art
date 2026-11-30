@@ -746,6 +746,10 @@ impl Engine {
             "stream-json",
             "--verbose",
             "--include-partial-messages",
+            // riassunto del ragionamento (senza, i blocchi di thinking arrivano vuoti): l'interfaccia ne mostra
+            // l'ultima riga mentre Claude lavora
+            "--thinking-display",
+            "summarized",
             "--permission-prompts",
             "host",
             "--permission-prompt-tool",

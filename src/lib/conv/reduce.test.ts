@@ -132,6 +132,11 @@ describe('buildRows', () => {
     expect(rows.map((r) => r.item.id)).toEqual(['p', 'x', 'o'])
     expect(rows[0].children.map((c) => c.id)).toEqual(['c1'])
   })
+
+  it('reasoning is not a row (the activity line shows it while Claude works)', () => {
+    const s = run([{ kind: 'thinking', id: 't', text: 'penso' }, { kind: 'textDelta', id: 'x', text: 'ok' }])
+    expect(buildRows(s.items).map((r) => r.item.id)).toEqual(['x'])
+  })
 })
 
 describe('reconcile', () => {

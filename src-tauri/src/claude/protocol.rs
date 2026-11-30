@@ -98,6 +98,8 @@ pub fn parse_line(line: &str) -> Vec<ClaudeEvent> {
         "control_request" => parse_control_request(&v, line),
         "control_cancel_request" => vec![ClaudeEvent::AskCancelled { request_id: s(&v, "request_id") }],
         "control_response" => vec![parse_control_response(&v)],
+        // limiti d'uso: informazione della CLI per sé, non un messaggio della conversazione
+        "rate_limit_event" => vec![],
         _ => vec![unknown(&label(&v), line)],
     }
 }
@@ -129,8 +131,17 @@ fn parent_id(v: &Value) -> Option<String> {
     v.get("parent_tool_use_id").and_then(Value::as_str).map(String::from)
 }
 
+/// Righe `system` di solo avanzamento interno della CLI (stato della richiesta, stima dei token di thinking, hook,
+/// riepilogo di fine turno): mostrarle riempirebbe la chat di righe tecniche. L'attività in corso la ricava
+/// l'interfaccia dagli eventi veri (thinking, strumenti, testo).
+const QUIET_SYSTEM: &[&str] = &["status", "thinking_tokens", "hook_started", "hook_progress", "hook_response", "post_turn_summary"];
+
 fn parse_system(v: &Value, line: &str) -> Vec<ClaudeEvent> {
-    if v.get("subtype").and_then(Value::as_str) != Some("init") {
+    let sub = v.get("subtype").and_then(Value::as_str);
+    if sub.is_some_and(|s| QUIET_SYSTEM.contains(&s)) {
+        return vec![];
+    }
+    if sub != Some("init") {
         return vec![unknown(&label(v), line)];
     }
     vec![ClaudeEvent::Init {
@@ -615,9 +626,26 @@ mod tests {
     }
 
     #[test]
+    fn internal_progress_lines_produce_nothing() {
+        for l in [
+            r#"{"type":"system","subtype":"status","status":"requesting"}"#,
+            r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50,"estimated_tokens_delta":50}"#,
+            r#"{"type":"system","subtype":"hook_started","hook_id":"h","hook_name":"SessionStart:startup"}"#,
+            r#"{"type":"system","subtype":"hook_response","hook_id":"h","output":"x"}"#,
+            r#"{"type":"system","subtype":"post_turn_summary","status_category":"completed"}"#,
+            r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
+        ] {
+            assert!(parse_line(l).is_empty(), "{l}");
+        }
+        // un sottotipo che conta resta visibile
+        let evs = parse_line(r#"{"type":"system","subtype":"compact_boundary"}"#);
+        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/compact_boundary"));
+    }
+
+    #[test]
     fn unhandled_lines_keep_type_and_subtype_label() {
-        let evs = parse_line(r#"{"type":"system","subtype":"status","status":"requesting"}"#);
-        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/status"));
+        let evs = parse_line(r#"{"type":"system","subtype":"future_thing"}"#);
+        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/future_thing"));
         let evs = parse_line(r#"{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "user"));
     }

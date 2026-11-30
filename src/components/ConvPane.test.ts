@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/svelte'
+import { cleanup, render, screen } from '@testing-library/svelte'
 import { flushSync } from 'svelte'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -48,6 +48,21 @@ describe('ConvPane', () => {
       flushSync()
     }
     expect(open).toHaveBeenCalledTimes(1)
+    conversations.activeId = null
+  })
+
+  it('while working shows one activity line with the latest thought; none when idle; no reasoning rows', async () => {
+    conversations.all = [{ ...conv, status: 'working' }]
+    conversations.activeId = 's1'
+    chat.states = { ...chat.states, s1: initialState([{ kind: 'user', id: 'u', text: 'ciao', images: [] }, { kind: 'thinking', id: 't', text: '**Piano**\nLeggo il file di configurazione' }]) }
+    render(ConvPane)
+    flushSync()
+    const st = await screen.findByRole('status', { name: /Sta pensando/ })
+    expect(st.textContent).toContain('Leggo il file di configurazione')
+    expect(screen.queryByText('Ragionamento')).toBeNull()
+    conversations.all = [{ ...conv, status: 'idle' }]
+    flushSync()
+    expect(screen.queryByRole('status', { name: /Sta pensando/ })).toBeNull()
     conversations.activeId = null
   })
 

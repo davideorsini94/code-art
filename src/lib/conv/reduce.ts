@@ -118,12 +118,14 @@ export function appendUser(state: ChatState, id: string, text: string, images: s
 
 export type Row = { item: ChatItem; children: ChatItem[] }
 
-/** Lista piatta -> righe di primo livello; gli strumenti con `parentId` si annidano sotto il padre (se esiste). */
+/** Lista piatta -> righe di primo livello; gli strumenti con `parentId` si annidano sotto il padre (se esiste).
+ *  Il ragionamento non è una riga: lo mostra, mentre Claude lavora, la riga di attività (`ActivityLine`). */
 export function buildRows(items: ChatItem[]): Row[] {
   const rows: Row[] = []
   const byId = new Map<string, Row>()
   for (const it of items) if (it.kind === 'tool') byId.set(it.id, { item: it, children: [] })
   for (const it of items) {
+    if (it.kind === 'thinking') continue
     if (it.kind === 'tool' && it.parentId) {
       const parent = byId.get(it.parentId)
       if (parent && parent !== byId.get(it.id)) {

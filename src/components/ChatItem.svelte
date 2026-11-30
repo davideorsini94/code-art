@@ -80,11 +80,6 @@
   <div class="msg me"><span class="txt">{item.text}</span>{#if imagesNote}<span class="imgs">{imagesNote}</span>{/if}</div>
 {:else if item.kind === 'assistant'}
   <div class="msg ai md" use:links>{@html renderMarkdown(shown)}</div>
-{:else if item.kind === 'thinking'}
-  <div class="think">
-    <button class="head" use:tooltip={open ? 'Nascondi il ragionamento' : 'Mostra il ragionamento di Claude'} aria-expanded={open} onclick={() => (open = !open)}><Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /> Ragionamento</button>
-    {#if open}{#if item.text}<PlainBlock text={item.text} />{:else}<span class="faint">Il testo del ragionamento non è disponibile.</span>{/if}{/if}
-  </div>
 {:else if item.kind === 'tool' && isSubagent(item.name)}
   <div class="sub" class:err={item.ok === false}>
     <button class="head" use:tooltip={`${open ? 'Nascondi' : 'Mostra'} i passi del subagent: ${toolSummary(item.name, item.input)}`} aria-expanded={open} onclick={() => (open = !open)}>
@@ -143,7 +138,7 @@
   .txt { white-space: pre-wrap; }
   .imgs { display: block; margin-top: 4px; color: var(--faint); font-size: 11px; }
   .ai { background: var(--glass); border: 1px solid var(--edge-soft); }
-  .tool, .sub, .think { font: 11.5px ui-monospace, 'SF Mono', monospace; color: var(--dim); border-radius: 9px; background: var(--well); padding: 2px 10px; }
+  .tool, .sub { font: 11.5px ui-monospace, 'SF Mono', monospace; color: var(--dim); border-radius: 9px; background: var(--well); padding: 2px 10px; }
   .sub { border: 1px solid var(--edge-soft); }
   .err .meta { color: var(--err); }
   .line { display: flex; align-items: center; gap: 8px; }
@@ -154,7 +149,6 @@
   .meta { flex: none; margin-left: auto; color: var(--work); }
   .diff { flex: none; background: var(--glass2); border: 1px solid var(--edge); color: var(--txt); border-radius: 999px; font-size: 10.5px; padding: 1px 9px; cursor: pointer; }
   .body { padding: 0 0 8px 18px; }
-  .faint { color: var(--faint); }
   .interrupted { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 11px; border: 1px solid var(--wait); color: var(--wait); font-size: 12px; }
   .interrupted .diff[aria-disabled='true'] { opacity: 0.5; cursor: default; }
   .errtxt { color: var(--err); }
