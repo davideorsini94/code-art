@@ -174,18 +174,20 @@ fn parent_id(v: &Value) -> Option<String> {
     v.get("parent_tool_use_id").and_then(Value::as_str).map(String::from)
 }
 
-/// Righe `system` di solo avanzamento interno della CLI (stato della richiesta, stima dei token di thinking, hook,
-/// riepilogo di fine turno): mostrarle riempirebbe la chat di righe tecniche. L'attività in corso la ricava
-/// l'interfaccia dagli eventi veri (thinking, strumenti, testo).
-const QUIET_SYSTEM: &[&str] = &["status", "thinking_tokens", "hook_started", "hook_progress", "hook_response", "post_turn_summary"];
+/// Etichetta della riga mostrata dopo una compattazione del contesto (dal vivo e nella storia letta da file).
+pub const COMPACT_LABEL: &str = "Contesto compattato";
 
+/// Delle righe `system` contano solo `init` e la compattazione: le altre (stato della richiesta, token di thinking,
+/// hook, avanzamento dei subagent `task_progress`, riepiloghi…) sono avanzamento interno della CLI, e ogni versione ne
+/// aggiunge di nuove. Mostrarle riempirebbe la chat di righe tecniche: l'attività in corso la ricava l'interfaccia
+/// dagli eventi veri (thinking, strumenti, testo).
 fn parse_system(v: &Value, line: &str) -> Vec<ClaudeEvent> {
     let sub = v.get("subtype").and_then(Value::as_str);
-    if sub.is_some_and(|s| QUIET_SYSTEM.contains(&s)) {
-        return vec![];
+    if sub == Some("compact_boundary") {
+        return vec![unknown(COMPACT_LABEL, line)];
     }
     if sub != Some("init") {
-        return vec![unknown(&label(v), line)];
+        return vec![];
     }
     vec![ClaudeEvent::Init {
         session_id: s(v, "session_id"),
@@ -627,7 +629,7 @@ mod tests {
         // /compact produce un result con num_turns 0 e modelUsage vuoto: nessuna percentuale.
         let evs = fixture("slash-command");
         assert!(evs.iter().any(|e| matches!(e, ClaudeEvent::TurnEnd { context_used_pct: None, .. })));
-        assert!(evs.iter().any(|e| matches!(e, ClaudeEvent::Unknown { label, .. } if label == "system/compact_boundary")));
+        assert!(evs.iter().any(|e| matches!(e, ClaudeEvent::Unknown { label, .. } if label == COMPACT_LABEL)));
     }
 
     #[test]
@@ -672,6 +674,8 @@ mod tests {
     #[test]
     fn internal_progress_lines_produce_nothing() {
         for l in [
+            r#"{"type":"system","subtype":"task_progress","task_id":"t","description":"x"}"#,
+            r#"{"type":"system","subtype":"una_novita_futura"}"#,
             r#"{"type":"system","subtype":"status","status":"requesting"}"#,
             r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50,"estimated_tokens_delta":50}"#,
             r#"{"type":"system","subtype":"hook_started","hook_id":"h","hook_name":"SessionStart:startup"}"#,
@@ -680,9 +684,9 @@ mod tests {
         ] {
             assert!(parse_line(l).is_empty(), "{l}");
         }
-        // un sottotipo che conta resta visibile
+        // la compattazione resta visibile, con un'etichetta leggibile
         let evs = parse_line(r#"{"type":"system","subtype":"compact_boundary"}"#);
-        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/compact_boundary"));
+        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == COMPACT_LABEL));
     }
 
     #[test]
@@ -707,8 +711,8 @@ mod tests {
 
     #[test]
     fn unhandled_lines_keep_type_and_subtype_label() {
-        let evs = parse_line(r#"{"type":"system","subtype":"future_thing"}"#);
-        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/future_thing"));
+        let evs = parse_line(r#"{"type":"future_thing","subtype":"x"}"#);
+        assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "future_thing/x"));
         let evs = parse_line(r#"{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "user"));
     }

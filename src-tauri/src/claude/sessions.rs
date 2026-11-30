@@ -509,7 +509,7 @@ pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
             }
             Some("system") => match v["subtype"].as_str() {
                 Some(sub @ ("compact_boundary" | "local_command")) => {
-                    let label = if sub == "compact_boundary" { "compact" } else { "local-command" };
+                    let label = if sub == "compact_boundary" { super::protocol::COMPACT_LABEL } else { "local-command" };
                     items.push(ChatItem::Raw {
                         id: uuid,
                         label: label.into(),
