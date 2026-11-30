@@ -75,8 +75,51 @@ pub enum ClaudeEvent {
     TurnEnd { context_used_pct: Option<f32>, is_error: bool },
     /// Risposta della CLI a una `control_request` dell'host.
     ControlResponse { request_id: String, ok: bool, payload: Value },
+    /// Limiti d'uso dell'account (`rate_limit_event`): valgono per tutto l'account, non solo per la conversazione.
+    RateLimit { windows: Vec<RateWindow> },
     /// Qualunque riga non gestita (o JSON non valido). `label` = `type` o `type/subtype`.
     Unknown { label: String, json: String },
+}
+
+/// Una finestra di utilizzo: `name` come la scrive la CLI (`five_hour`, `seven_day`, `seven_day_opus`…),
+/// `utilization` 0–1 (assente se la CLI non la dà), `resets_at` in secondi Unix, `status` (`allowed`,
+/// `allowed_warning`, `rejected`…).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateWindow {
+    pub name: String,
+    pub utilization: Option<f64>,
+    pub resets_at: Option<i64>,
+    pub status: String,
+}
+
+/// Le finestre di `rate_limit_info.unifiedWindows` (prima le 5 ore, poi la settimana, poi le altre per nome); una CLI
+/// che non le dà ha solo la finestra che limita ora (`rateLimitType`), senza percentuale.
+fn parse_rate_limit(v: &Value) -> Vec<ClaudeEvent> {
+    let Some(info) = v.get("rate_limit_info") else { return vec![] };
+    let window = |name: &str, w: &Value| RateWindow {
+        name: name.to_string(),
+        utilization: w.get("utilization").and_then(Value::as_f64).filter(|u| u.is_finite()),
+        resets_at: w.get("resetsAt").and_then(Value::as_i64),
+        status: s(w, "status"),
+    };
+    let mut windows: Vec<RateWindow> = match info.get("unifiedWindows").and_then(Value::as_object) {
+        Some(map) => map.iter().map(|(k, w)| window(k, w)).collect(),
+        None => match info.get("rateLimitType").and_then(Value::as_str) {
+            Some(t) => vec![window(t, info)],
+            None => vec![],
+        },
+    };
+    let rank = |n: &str| match n {
+        "five_hour" => 0,
+        "seven_day" => 1,
+        _ => 2,
+    };
+    windows.sort_by(|a, b| rank(&a.name).cmp(&rank(&b.name)).then_with(|| a.name.cmp(&b.name)));
+    if windows.is_empty() {
+        return vec![];
+    }
+    vec![ClaudeEvent::RateLimit { windows }]
 }
 
 /// Interpreta una riga stdout. Non fallisce e non va in panico: una riga vuota dà `[]`,
@@ -98,8 +141,8 @@ pub fn parse_line(line: &str) -> Vec<ClaudeEvent> {
         "control_request" => parse_control_request(&v, line),
         "control_cancel_request" => vec![ClaudeEvent::AskCancelled { request_id: s(&v, "request_id") }],
         "control_response" => vec![parse_control_response(&v)],
-        // limiti d'uso: informazione della CLI per sé, non un messaggio della conversazione
-        "rate_limit_event" => vec![],
+        // limiti d'uso: non un messaggio della conversazione, li mostra la riga in fondo
+        "rate_limit_event" => parse_rate_limit(&v),
         _ => vec![unknown(&label(&v), line)],
     }
 }
@@ -377,6 +420,7 @@ mod tests {
             ClaudeEvent::TodoDelta { .. } => "todoDelta",
             ClaudeEvent::TurnEnd { .. } => "turnEnd",
             ClaudeEvent::ControlResponse { .. } => "controlResponse",
+            ClaudeEvent::RateLimit { .. } => "rateLimit",
             ClaudeEvent::Unknown { .. } => "unknown",
         }
     }
@@ -388,7 +432,7 @@ mod tests {
     #[test]
     fn simple_turn_is_init_deltas_turnend() {
         let evs = fixture("simple-turn");
-        let k: Vec<_> = kinds(&evs).into_iter().filter(|k| *k != "unknown").collect();
+        let k: Vec<_> = kinds(&evs).into_iter().filter(|k| !matches!(*k, "unknown" | "rateLimit")).collect();
         assert_eq!(k, ["init", "textDelta", "turnEnd"]);
         let ClaudeEvent::Init { session_id, model, slash_commands, tools, permission_mode } =
             evs.iter().find(|e| matches!(e, ClaudeEvent::Init { .. })).expect("init")
@@ -633,13 +677,32 @@ mod tests {
             r#"{"type":"system","subtype":"hook_started","hook_id":"h","hook_name":"SessionStart:startup"}"#,
             r#"{"type":"system","subtype":"hook_response","hook_id":"h","output":"x"}"#,
             r#"{"type":"system","subtype":"post_turn_summary","status_category":"completed"}"#,
-            r#"{"type":"rate_limit_event","rate_limit_info":{}}"#,
         ] {
             assert!(parse_line(l).is_empty(), "{l}");
         }
         // un sottotipo che conta resta visibile
         let evs = parse_line(r#"{"type":"system","subtype":"compact_boundary"}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "system/compact_boundary"));
+    }
+
+    #[test]
+    fn rate_limit_event_gives_the_windows_in_order() {
+        let l = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796064600,"rateLimitType":"five_hour",
+            "unifiedWindows":{"seven_day_opus":{"utilization":0.5,"resetsAt":3,"status":"allowed"},"seven_day":{"utilization":0.02,"resetsAt":1796436000,"status":"allowed"},
+            "five_hour":{"utilization":0.06,"resetsAt":1796064600,"status":"allowed_warning"}}}}"#;
+        let evs = parse_line(l);
+        let [ClaudeEvent::RateLimit { windows }] = evs.as_slice() else { panic!("{evs:?}") };
+        let names: Vec<_> = windows.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["five_hour", "seven_day", "seven_day_opus"]);
+        assert_eq!(windows[0], RateWindow { name: "five_hour".into(), utilization: Some(0.06), resets_at: Some(1796064600), status: "allowed_warning".into() });
+        let v = serde_json::to_value(&parse_line(l)[0]).unwrap();
+        assert_eq!(v["kind"], "rateLimit");
+        assert_eq!(v["windows"][1]["resetsAt"], 1796436000);
+        // CLI senza finestre unificate: solo quella che limita, senza percentuale
+        let old = parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":5,"rateLimitType":"seven_day"}}"#);
+        assert_eq!(old, [ClaudeEvent::RateLimit { windows: vec![RateWindow { name: "seven_day".into(), utilization: None, resets_at: Some(5), status: "rejected".into() }] }]);
+        assert!(parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{}}"#).is_empty());
+        assert!(parse_line(r#"{"type":"rate_limit_event"}"#).is_empty());
     }
 
     #[test]

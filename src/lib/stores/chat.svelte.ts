@@ -4,6 +4,7 @@ import { listenProject } from '../events'
 import { errorText } from '../errors'
 import { answerAsk, appendUser, initialState, reconcile, reduceAll, type ChatState } from '../conv/reduce'
 import { conversations } from './conversations.svelte'
+import { usage } from './usage.svelte'
 import type { ClaudeEvent, ConvEventPayload } from '../types'
 
 /** Quante conversazioni tengono lo stato in memoria (le ultime viste). */
@@ -162,6 +163,8 @@ class ChatStore {
 
   private onEvent({ sessionId, event }: ConvEventPayload) {
     if (event.kind === 'init') conversations.setInit(sessionId, event.slashCommands, event.model)
+    // limiti dell'account: da qualunque conversazione, anche non aperta
+    if (event.kind === 'rateLimit') return usage.set(event.windows)
     const early = this.buffering.get(sessionId)
     if (early) return void early.push(event)
     if (!this.states[sessionId]) return

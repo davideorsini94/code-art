@@ -25,6 +25,7 @@ vi.mock('../ipc', () => ({
 
 import { chat } from './chat.svelte'
 import { conversations } from './conversations.svelte'
+import { usage } from './usage.svelte'
 
 const conv = (over: Partial<Conversation> = {}): Conversation => ({
   sessionId: 'new', projectId: 'p1', cwd: '/Users/dev/app', title: '', prevTitle: null, titleChangedAt: null, titleLocked: false,
@@ -44,6 +45,15 @@ beforeEach(async () => {
   await chat.start('p1')
 })
 afterEach(() => chat.stop())
+
+describe('chat store: usage limits', () => {
+  it('a rateLimit event from any conversation (even one not open) updates the account limits', () => {
+    const windows = [{ name: 'five_hour', utilization: 0.4, resetsAt: 1796064600, status: 'allowed' }]
+    emit('chiusa', { kind: 'rateLimit', windows })
+    expect(usage.windows).toEqual(windows)
+    expect(chat.states['chiusa']).toBeUndefined()
+  })
+})
 
 describe('chat store: new conversation', () => {
   it('starts from an empty state when the session file does not exist yet, and streams the first turn', async () => {

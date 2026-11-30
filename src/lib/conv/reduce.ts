@@ -74,6 +74,7 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       return
     case 'init':
     case 'controlResponse':
+    case 'rateLimit':
       return
   }
 }

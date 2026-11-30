@@ -1,3 +1,4 @@
+import type { RateWindow } from './conv/usage'
 export type Project = { id: string; name: string; folders: string[] } // folders[0] = principale
 export type DirEntry = { name: string; path: string; isDir: boolean; ignored: boolean }
 export type FileContent = { text: string; mtimeMs: number }
@@ -54,6 +55,7 @@ export type ClaudeEvent =
   | { kind: 'todoDelta'; id: string; text: string | null; status: string | null }
   | { kind: 'turnEnd'; contextUsedPct: number | null; isError: boolean }
   | { kind: 'controlResponse'; requestId: string; ok: boolean; payload: unknown }
+  | { kind: 'rateLimit'; windows: RateWindow[] }
   | { kind: 'unknown'; label: string; json: string }
 
 /** Esito di `claude_check`. */

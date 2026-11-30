@@ -3,6 +3,7 @@
   import ChatItem from './ChatItem.svelte'
   import TodoStrip from './TodoStrip.svelte'
   import ActivityLine from './ActivityLine.svelte'
+  import UsageLine from './UsageLine.svelte'
   import Composer from './Composer.svelte'
   import ConvTabs from './ConvTabs.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -168,6 +169,7 @@
       <div class="composer-slot" data-slot="composer">
         {#key conv.sessionId}<Composer {conv} />{/key}
       </div>
+      <UsageLine />
     </div>
   {/if}
 </div>
