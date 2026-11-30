@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import UsageLine from './UsageLine.svelte'
   import { onDestroy, tick } from 'svelte'
   import { chat } from '../lib/stores/chat.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -299,6 +300,9 @@
         {#each EFFORTS as [e, label] (e)}<option value={e}>Thinking: {label}</option>{/each}
       </select>
     </label>
+    <!-- limiti di utilizzo sulla stessa riga delle pillole; con la colonna troppo stretta vanno a capo (con quello che
+         li segue), senza tagliarsi -->
+    <span class="usage-slot"><UsageLine /></span>
     <span class="grow"></span>
     {#if pct !== null}
       <span class="ring" use:tooltip={`Contesto usato: ${pct}%`} role="img" aria-label="Contesto usato: {pct}%">
@@ -332,7 +336,9 @@
   .thumbs li { position: relative; }
   .thumbs img { display: block; height: 52px; max-width: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--edge-soft); }
   .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; line-height: 14px; padding: 0; border-radius: 50%; border: 1px solid var(--edge-soft); background: var(--surface-2); color: var(--txt); cursor: pointer; }
-  .bar { display: flex; align-items: center; gap: 6px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 6px; }
+  .usage-slot { flex: none; display: flex; padding: 0 2px 0 8px; }
+  .usage-slot:empty { display: none; }
   .grow { flex: 1; }
   .chip { display: inline-flex; border: 1px solid var(--edge-soft); border-radius: 999px; background: var(--well); color: var(--dim); font-size: 11.5px; }
   .chip select { appearance: none; background: none; border: 0; outline: 0; color: inherit; font: inherit; padding: 3px 10px; cursor: pointer; max-width: 180px; }

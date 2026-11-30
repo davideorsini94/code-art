@@ -39,8 +39,8 @@
 {/if}
 
 <style>
-  .usage { display: flex; align-items: center; gap: 14px; padding: 0 4px; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; }
-  .w { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .usage { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .w { display: inline-flex; align-items: center; gap: 6px; }
   .name { color: var(--dim); }
   .bar { width: 46px; height: 4px; border-radius: 2px; background: var(--edge-soft); overflow: hidden; flex: none; }
   .bar span { display: block; height: 100%; background: var(--work); border-radius: 2px; }
@@ -49,6 +49,5 @@
   .full .bar span { background: var(--err); }
   .full .pct, .full .name { color: var(--err); }
   .pct { font-variant-numeric: tabular-nums; color: var(--dim); }
-  .left { overflow: hidden; text-overflow: ellipsis; }
   @media (prefers-reduced-motion: no-preference) { .bar span { transition: width var(--dur); } }
 </style>
