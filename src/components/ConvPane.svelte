@@ -9,7 +9,7 @@
   import ConvTabs from './ConvTabs.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
   import { chat } from '../lib/stores/chat.svelte'
-  import { convMarkViewed } from '../lib/ipc'
+  import { convInterrupt, convMarkViewed } from '../lib/ipc'
   import { buildRows } from '../lib/conv/reduce'
   import { relativeTime } from '../lib/conv/time'
   import { WINDOW_THRESHOLD } from '../lib/conv/order'
@@ -168,7 +168,7 @@
       {#if cs}<AgentsStrip tasks={cs.tasks} items={cs.items} />{/if}
       {#if cs && conv.status === 'working'}<ActivityLine items={cs.items} />{/if}
       {#if cs}<TodoStrip todos={cs.todos} />{/if}
-      {#if cs}<QueueStrip items={cs.items} />{/if}
+      {#if cs}<QueueStrip items={cs.items} onSendNow={conv.status === 'working' ? () => convInterrupt(id) : undefined} />{/if}
       <div class="composer-slot" data-slot="composer">
         {#key conv.sessionId}<Composer {conv} />{/key}
       </div>
