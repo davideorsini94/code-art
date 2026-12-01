@@ -77,6 +77,9 @@ pub enum ClaudeEvent {
     ControlResponse { request_id: String, ok: bool, payload: Value },
     /// Limiti d'uso dell'account (`rate_limit_event`): valgono per tutto l'account, non solo per la conversazione.
     RateLimit { windows: Vec<RateWindow> },
+    /// La CLI ha preso in carico un messaggio dell'utente (`--replay-user-messages`): all'inizio di un turno o, se
+    /// arriva mentre Claude lavora, infilato nel turno in corso. I messaggi si prendono in ordine di invio.
+    UserEcho { text: String },
     /// La CLI ha cambiato da sé la modalità dei permessi (`system/status` con `permissionMode`, es. uscendo dal piano).
     PermissionMode { mode: String },
     /// Un agente in esecuzione (righe `system/task_*`): avvio, avanzamento, fine. Ogni riga porta solo una parte dei
@@ -322,6 +325,9 @@ fn tool_result_text(content: Option<&Value>) -> String {
 }
 
 fn parse_user(v: &Value, line: &str) -> Vec<ClaudeEvent> {
+    if v.get("isReplay").and_then(Value::as_bool) == Some(true) && !has_tool_results(v) {
+        return vec![ClaudeEvent::UserEcho { text: replay_text(v.pointer("/message/content")) }];
+    }
     let blocks = v.pointer("/message/content").and_then(Value::as_array);
     let mut out: Vec<ClaudeEvent> = blocks
         .into_iter()
@@ -341,6 +347,19 @@ fn parse_user(v: &Value, line: &str) -> Vec<ClaudeEvent> {
         out.push(d);
     }
     out
+}
+
+fn has_tool_results(v: &Value) -> bool {
+    v.pointer("/message/content").and_then(Value::as_array).is_some_and(|a| a.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")))
+}
+
+/// Testo di un messaggio utente: stringa, o i blocchi `text` uniti (le immagini non contano).
+fn replay_text(c: Option<&Value>) -> String {
+    match c {
+        Some(Value::String(t)) => t.clone(),
+        Some(Value::Array(a)) => a.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("text")).map(|b| s(b, "text")).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    }
 }
 
 /// `TaskCreate` → `task:{id,subject}`; `TaskUpdate` → `taskId` + `statusChange.to`. Un risultato
@@ -487,6 +506,7 @@ mod tests {
             ClaudeEvent::RateLimit { .. } => "rateLimit",
             ClaudeEvent::Task { .. } => "task",
             ClaudeEvent::PermissionMode { .. } => "permissionMode",
+            ClaudeEvent::UserEcho { .. } => "userEcho",
             ClaudeEvent::Unknown { .. } => "unknown",
         }
     }
@@ -757,6 +777,17 @@ mod tests {
     }
 
     #[test]
+    fn replayed_user_messages_are_echoes() {
+        let l = r#"{"type":"user","message":{"role":"user","content":"Messaggio due"},"parent_tool_use_id":null,"uuid":"u","timestamp":"t","isReplay":true}"#;
+        assert_eq!(parse_line(l), [ClaudeEvent::UserEcho { text: "Messaggio due".into() }]);
+        let img = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"guarda"},{"type":"image","source":{}}]},"isReplay":true}"#;
+        assert_eq!(parse_line(img), [ClaudeEvent::UserEcho { text: "guarda".into() }]);
+        // un risultato di strumento non è mai un'eco, anche se marcato come replay
+        let tr = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"x"}]},"isReplay":true}"#;
+        assert!(matches!(parse_line(tr).as_slice(), [ClaudeEvent::ToolEnd { .. }]));
+    }
+
+    #[test]
     fn task_lines_give_the_running_agents() {
         let task = |l: &str| match parse_line(l).as_slice() {
             [ev @ ClaudeEvent::Task { .. }] => ev.clone(),
@@ -805,7 +836,7 @@ mod tests {
     fn unhandled_lines_keep_type_and_subtype_label() {
         let evs = parse_line(r#"{"type":"future_thing","subtype":"x"}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "future_thing/x"));
-        let evs = parse_line(r#"{"type":"user","message":{"role":"user","content":"hi"},"isReplay":true}"#);
+        let evs = parse_line(r#"{"type":"user","message":{"role":"user","content":"<local-command-stdout>x</local-command-stdout>"}}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == "user"));
     }
 

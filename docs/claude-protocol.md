@@ -77,6 +77,14 @@ In Code Art (`protocol.rs`): delle righe `system` contano `init`, `compact_bound
 `duration_ms`); `task_updated` (`patch.status`) e `task_notification` (`status`) la fine. Le altre righe `system` non
 producono eventi.
 
+**Messaggi in coda.** Un messaggio scritto su stdin mentre Claude lavora non va perso: se arriva durante un ciclo di
+strumenti la CLI lo infila nel turno in corso (subito dopo il `tool_result`), altrimenti apre da sé un turno nuovo
+dopo il `result`. Con `--replay-user-messages` ogni messaggio preso in carico torna su stdout come riga `user` con
+`isReplay:true` (evento `userEcho`), in ordine di invio: il motore conta i messaggi non ancora ripresi e, se a fine
+turno ce ne sono, la conversazione resta `working`. Nel file di sessione il messaggio infilato a metà turno è un
+`{"type":"attachment","attachment":{"type":"queued_command","prompt":…,"commandMode":"prompt","origin":{"kind":"human"}}}`
+(preceduto da righe `queue-operation`), che la storia legge come messaggio dell'utente.
+
 **Regola per il parser:** qualunque `type` o `subtype` sconosciuto va ignorato senza errore
 (fixture `unknown.jsonl` contiene la riga inventata `{"type":"future-thing"}` subito dopo `init`).
 Tutte le righe, tranne `control_*`, portano `session_id`; quasi tutte un `uuid`.

@@ -622,6 +622,7 @@ impl Engine {
                 open_asks: 0,
                 turn_count: turns.max(0) as u32,
                 seen_turn: seen.unwrap_or(turns).clamp(0, turns.max(0)) as u32,
+                ..ConvState::default()
             },
             None => ConvState::default(),
         }
@@ -746,6 +747,9 @@ impl Engine {
             "stream-json",
             "--verbose",
             "--include-partial-messages",
+            // eco dei messaggi presi in carico: dice quando un messaggio in coda (inviato mentre Claude lavora) viene
+            // letto, e se a fine turno ne restano altri
+            "--replay-user-messages",
             // riassunto del ragionamento (senza, i blocchi di thinking arrivano vuoti): l'interfaccia ne mostra
             // l'ultima riga mentre Claude lavora
             "--thinking-display",

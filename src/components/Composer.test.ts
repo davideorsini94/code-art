@@ -50,7 +50,7 @@ describe('Composer', () => {
     await fireEvent.input(ta, { target: { value: '<img src=x onerror=1> `rm -rf`' } })
     await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
     await waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', []))
-    await waitFor(() => expect(add).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', []))
+    await waitFor(() => expect(add).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', [], false))
     expect(ta.value).toBe('')
     expect(localStorage.getItem('codeart.draft.s1')).toBeNull()
   })
@@ -73,13 +73,16 @@ describe('Composer', () => {
     expect(ta.value).toBe('ciao')
   })
 
-  it('while working: Interrompi (button and Esc), send disabled with tooltip', async () => {
+  it('while working: Interrompi (button and Esc); sending puts the message in the queue', async () => {
+    const add = vi.spyOn(chat, 'addUser')
     render(Composer, { conv: { ...base, status: 'working' } })
-    const ta = screen.getByLabelText('Messaggio')
+    const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement
+    expect((screen.getByRole('button', { name: 'Invia' }) as HTMLButtonElement).disabled).toBe(true) // vuoto
     await fireEvent.input(ta, { target: { value: 'altro' } })
     await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
-    expect(ipc.convSend).not.toHaveBeenCalled()
-    expect((screen.getByRole('button', { name: 'Invia' }) as HTMLButtonElement).disabled).toBe(true)
+    await vi.waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', 'altro', []))
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith('s1', 'altro', [], true))
+    expect(ta.value).toBe('')
     await fireEvent.click(screen.getByRole('button', { name: 'Interrompi' }))
     await fireEvent.keyDown(ta, { key: 'Escape' })
     expect(ipc.convInterrupt).toHaveBeenCalledTimes(2)
@@ -125,12 +128,12 @@ describe('Composer', () => {
     expect((screen.getByLabelText('Modello') as HTMLSelectElement).value).toBe('claude-opus-4')
   })
 
-  it('while working the placeholder says that typing is possible and sending waits for the turn end', () => {
+  it('while working the placeholder says that the message goes in the queue', () => {
     const { rerender } = render(Composer, { conv: { ...base, sessionId: 'sw', status: 'idle' } })
     const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement
     expect(ta.placeholder).toBe('Rispondi a Claude…')
     return rerender({ conv: { ...base, sessionId: 'sw', status: 'working' } }).then(() => {
-      expect(ta.placeholder).toBe('Claude sta lavorando — puoi scrivere, invierai a fine turno')
+      expect(ta.placeholder).toBe('Claude sta lavorando — scrivi pure, il messaggio va in coda')
     })
   })
 

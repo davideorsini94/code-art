@@ -148,7 +148,8 @@
     thumbs = thumbs.filter((x) => x !== t)
   }
 
-  const canSend = $derived(!working && !busy && !untrusted && (text.trim() !== '' || thumbs.length > 0))
+  // anche mentre Claude lavora: il messaggio va in coda e la CLI lo legge appena può (fra un passo e l'altro o a fine turno)
+  const canSend = $derived(!busy && !untrusted && (text.trim() !== '' || thumbs.length > 0))
 
   async function send() {
     if (!canSend) return
@@ -156,11 +157,12 @@
     error = null
     const sent = text
     const sentThumbs = [...thumbs]
+    const queued = working
     try {
       for (const t of sentThumbs) t.path ??= await convSaveImage(t.bytes, t.ext)
       const paths = sentThumbs.map((t) => t.path as string)
       await convSend(sessionId, sent, paths)
-      chat.addUser(sessionId, sent, paths)
+      chat.addUser(sessionId, sent, paths, queued)
       sentThumbs.forEach((t) => URL.revokeObjectURL(t.url))
       thumbs = thumbs.filter((t) => !sentThumbs.includes(t))
       // quanto scritto nel frattempo non si cancella
@@ -230,7 +232,13 @@
   }
 
   const sendTip = $derived<string | { text: string; shortcut: string }>(
-    untrusted ? UNTRUSTED_HINT : canSend ? { text: 'Invia il messaggio', shortcut: '⌘↵' } : busy ? 'Invio in corso…' : 'Scrivi un messaggio per inviare',
+    untrusted
+      ? UNTRUSTED_HINT
+      : canSend
+        ? { text: working ? 'Metti in coda: Claude lo leggerà appena possibile' : 'Invia il messaggio', shortcut: '⌘↵' }
+        : busy
+          ? 'Invio in corso…'
+          : 'Scrivi un messaggio per inviare',
   )
   const modeLabel = $derived(modes.find(([m]) => m === conv.permissionMode)?.[1] ?? conv.permissionMode)
   const R = 8
@@ -266,7 +274,7 @@
       bind:this={area}
       bind:value={text}
       rows="1"
-      placeholder={working ? 'Claude sta lavorando — puoi scrivere, invierai a fine turno' : 'Rispondi a Claude…'}
+      placeholder={working ? 'Claude sta lavorando — scrivi pure, il messaggio va in coda' : 'Rispondi a Claude…'}
       aria-label="Messaggio"
       {onkeydown}
       {onpaste}
@@ -315,10 +323,8 @@
     {/if}
     {#if working}
       <button type="button" class="btn stop" use:tooltip={{ text: 'Interrompi', shortcut: 'Esc' }} onclick={interrupt}>Interrompi</button>
-      <span class="tipw" use:tooltip={'Attendi la fine del turno per inviare'}><button type="button" class="btn" disabled data-no-tooltip="coperto dallo span esterno">Invia</button></span>
-    {:else}
-      <span class="tipw" use:tooltip={sendTip}><button type="button" class="btn go" disabled={!canSend} data-no-tooltip="coperto dallo span esterno" onclick={send}>Invia</button></span>
     {/if}
+    <span class="tipw" use:tooltip={sendTip}><button type="button" class="btn go" disabled={!canSend} data-no-tooltip="coperto dallo span esterno" onclick={send}>Invia</button></span>
   </div>
 </div>
 

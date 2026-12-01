@@ -507,6 +507,12 @@ pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
                     }
                 }
             }
+            // messaggio inviato mentre Claude lavorava e infilato nel turno in corso: la CLI lo salva come allegato
+            Some("attachment") => {
+                if let Some(text) = queued_prompt(&v["attachment"]) {
+                    items.push(ChatItem::User { id: uuid, text, images: vec![] });
+                }
+            }
             Some("system") => match v["subtype"].as_str() {
                 Some(sub @ ("compact_boundary" | "local_command")) => {
                     let label = if sub == "compact_boundary" { super::protocol::COMPACT_LABEL } else { "local-command" };
@@ -526,6 +532,23 @@ pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
         items.drain(..items.len() - HISTORY_MAX_ITEMS);
     }
     Ok(items)
+}
+
+/// Testo di un allegato `queued_command` scritto dall'utente (`commandMode` `prompt`, origine umana o assente);
+/// gli altri (notifiche dei task, comandi interni) no. `prompt` è una stringa o un elenco di blocchi.
+fn queued_prompt(a: &Value) -> Option<String> {
+    if a["type"] != "queued_command" || !matches!(a["commandMode"].as_str(), None | Some("prompt")) {
+        return None;
+    }
+    if !matches!(a["origin"]["kind"].as_str(), None | Some("human")) {
+        return None;
+    }
+    let text = match &a["prompt"] {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
 }
 
 fn push_user(v: &Value, uuid: &str, items: &mut Vec<ChatItem>, tool_index: &mut HashMap<String, usize>) {
@@ -1160,6 +1183,28 @@ mod tests {
         let items = read_session_items(&f).unwrap();
         assert_eq!(items.len(), HISTORY_MAX_ITEMS);
         assert!(matches!(&items[0], ChatItem::User { text, .. } if text == "m500"));
+    }
+
+    #[test]
+    fn a_message_queued_during_a_turn_is_in_the_history() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("s.jsonl");
+        write_lines(&f, &[
+            "{\"type\":\"user\",\"uuid\":\"u1\",\"message\":{\"role\":\"user\",\"content\":\"primo\"}}\n",
+            "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"ancora\"}\n",
+            "{\"type\":\"queue-operation\",\"operation\":\"remove\",\"content\":\"ancora\"}\n",
+            "{\"type\":\"attachment\",\"uuid\":\"a1\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"ancora\",\"commandMode\":\"prompt\",\"origin\":{\"kind\":\"human\"}}}\n",
+            "{\"type\":\"attachment\",\"uuid\":\"a2\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":[{\"type\":\"text\",\"text\":\"con immagine\"},{\"type\":\"image\"}],\"commandMode\":\"prompt\"}}\n",
+            // notifiche dei task e altri allegati: non sono messaggi dell'utente
+            "{\"type\":\"attachment\",\"uuid\":\"a3\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"<task-notification>x\",\"commandMode\":\"task-notification\",\"origin\":{\"kind\":\"task-notification\"}}}\n",
+            "{\"type\":\"attachment\",\"uuid\":\"a4\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"auto\",\"commandMode\":\"prompt\",\"origin\":{\"kind\":\"coordinator\"}}}\n",
+            "{\"type\":\"attachment\",\"uuid\":\"a5\",\"attachment\":{\"type\":\"date_change\"}}\n",
+        ]);
+        let texts: Vec<_> = read_session_items(&f).unwrap().into_iter().map(|i| match i {
+            ChatItem::User { id, text, .. } => format!("{id}:{text}"),
+            other => format!("{other:?}"),
+        }).collect();
+        assert_eq!(texts, ["u1:primo", "a1:ancora", "a2:con immagine"]);
     }
 
     #[test]

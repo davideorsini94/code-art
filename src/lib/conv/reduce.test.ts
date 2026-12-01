@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerAsk, appendUser, buildRows, initialState, reconcile, reduce, reduceAll } from './reduce'
+import { answerAsk, appendUser, buildRows, initialState, queuedMessages, reconcile, reduce, reduceAll } from './reduce'
 import type { ChatItem, ClaudeEvent } from '../types'
 
 const run = (evs: ClaudeEvent[], history: ChatItem[] = []) => reduceAll(initialState(history), evs)
@@ -235,5 +235,38 @@ describe('agents (task events)', () => {
   it('reconcile keeps the live agents', () => {
     const live = reduce(initialState([]), started('bg', { background: true }))
     expect(reconcile(live, []).tasks.map((t) => t.id)).toEqual(['bg'])
+  })
+})
+
+describe('queued messages', () => {
+  const ids = (s: ReturnType<typeof initialState>) => s.items.map((i) => i.id)
+
+  it('a message sent while working stays out of the chat until the CLI takes it, then lands where Claude reads it', () => {
+    let s = appendUser(initialState([]), 'local:1', 'primo', [])
+    s = reduce(s, { kind: 'userEcho', text: 'primo' })
+    expect(s.items[0]).toEqual({ kind: 'user', id: 'local:1', text: 'primo', images: [] })
+    s = reduce(s, { kind: 'toolStart', id: 't1', name: 'Bash', input: { command: 'ls' }, parentId: null })
+    s = appendUser(s, 'local:2', 'secondo', [], true)
+    expect(buildRows(s.items).map((r) => r.item.id)).toEqual(['local:1', 't1'])
+    expect(queuedMessages(s.items).map((m) => m.text)).toEqual(['secondo'])
+    s = reduce(s, { kind: 'toolEnd', id: 't1', ok: true, result: '' })
+    s = reduce(s, { kind: 'textDelta', id: 'm:0', text: 'ok' })
+    s = reduce(s, { kind: 'userEcho', text: 'secondo' })
+    expect(ids(s)).toEqual(['local:1', 't1', 'm:0', 'local:2'])
+    expect(queuedMessages(s.items)).toEqual([])
+  })
+
+  it('echoes take the messages in order; an echo with nothing waiting does nothing', () => {
+    let s = appendUser(appendUser(initialState([]), 'local:1', 'a', [], true), 'local:2', 'b', [], true)
+    s = reduce(s, { kind: 'userEcho', text: 'a' })
+    expect(queuedMessages(s.items).map((m) => m.id)).toEqual(['local:2'])
+    s = reduce(reduce(s, { kind: 'userEcho', text: 'b' }), { kind: 'userEcho', text: 'x' })
+    expect(ids(s)).toEqual(['local:1', 'local:2'])
+  })
+
+  it('reconcile keeps the messages still in the queue after the history', () => {
+    const live = appendUser(initialState([]), 'local:9', 'dopo', [], true)
+    const r = reconcile(live, [{ kind: 'user', id: 'u1', text: 'prima', images: [] }])
+    expect(ids(r)).toEqual(['u1', 'local:9'])
   })
 })

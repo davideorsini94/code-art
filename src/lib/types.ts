@@ -27,7 +27,9 @@ export type Conversation = {
 export type FsError = { code: 'conflict' | 'forbidden' | 'too_large' | 'not_text' | 'io'; message: string }
 export type FsChanged = { paths: string[] }
 export type ChatItem =
-  | { kind: 'user'; id: string; text: string; images: string[] }
+  // `awaiting`/`queued` solo per i messaggi inviati da qui: in attesa dell'eco della CLI e, se inviati mentre Claude
+  // lavorava, ancora in coda (mostrati sopra il compositore finché la CLI non li prende)
+  | { kind: 'user'; id: string; text: string; images: string[]; awaiting?: boolean; queued?: boolean }
   | { kind: 'assistant'; id: string; text: string }
   | { kind: 'thinking'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; input: unknown; result: string | null; ok: boolean | null; parentId: string | null; filePath: string | null }
@@ -57,6 +59,7 @@ export type ClaudeEvent =
   | { kind: 'controlResponse'; requestId: string; ok: boolean; payload: unknown }
   | { kind: 'rateLimit'; windows: RateWindow[] }
   | { kind: 'permissionMode'; mode: string }
+  | { kind: 'userEcho'; text: string }
   | {
       kind: 'task'; id: string; toolUseId: string | null; description: string | null; agentType: string | null; activity: string | null
       lastTool: string | null; tokens: number | null; toolUses: number | null; durationMs: number | null; status: string | null

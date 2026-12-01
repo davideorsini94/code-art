@@ -91,6 +91,18 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       else d.todos[i] = { ...d.todos[i], text: ev.text ?? d.todos[i].text, status: ev.status ? asStatus(ev.status) : d.todos[i].status }
       return
     }
+    case 'userEcho': {
+      // la CLI ha preso il più vecchio messaggio inviato da qui; se era in coda entra nella chat ora, nel punto in cui
+      // Claude lo legge
+      const i = d.items.findIndex((x) => x.kind === 'user' && x.awaiting)
+      if (i < 0) return
+      const { awaiting: _a, queued, ...msg } = d.items[i] as Extract<ChatItem, { kind: 'user' }>
+      if (queued) {
+        d.items.splice(i, 1)
+        d.items.push(msg)
+      } else d.items[i] = msg
+      return
+    }
     case 'task': {
       const i = d.tasks.findIndex((t) => t.id === ev.id)
       const cur: AgentTask = i >= 0 ? d.tasks[i] : {
@@ -165,12 +177,15 @@ export function answerAsk(state: ChatState, requestId: string): ChatState {
   return d
 }
 
-/** Aggiunge un messaggio dell'utente (la CLI non lo rimanda come evento). */
-export function appendUser(state: ChatState, id: string, text: string, images: string[]): ChatState {
+/** Aggiunge un messaggio inviato da qui, in attesa dell'eco della CLI; `queued` se Claude stava lavorando. */
+export function appendUser(state: ChatState, id: string, text: string, images: string[], queued = false): ChatState {
   const d = draft(state)
-  d.items.push({ kind: 'user', id, text, images })
+  d.items.push(queued ? { kind: 'user', id, text, images, awaiting: true, queued: true } : { kind: 'user', id, text, images, awaiting: true })
   return d
 }
+
+/** Messaggi inviati mentre Claude lavorava e non ancora presi dalla CLI. */
+export const queuedMessages = (items: ChatItem[]) => items.filter((i): i is Extract<ChatItem, { kind: 'user' }> => i.kind === 'user' && !!i.queued)
 
 export type Row = { item: ChatItem; children: ChatItem[] }
 
@@ -181,7 +196,7 @@ export function buildRows(items: ChatItem[]): Row[] {
   const byId = new Map<string, Row>()
   for (const it of items) if (it.kind === 'tool') byId.set(it.id, { item: it, children: [] })
   for (const it of items) {
-    if (it.kind === 'thinking') continue
+    if (it.kind === 'thinking' || (it.kind === 'user' && it.queued)) continue
     if (it.kind === 'tool' && it.parentId) {
       const parent = byId.get(it.parentId)
       if (parent && parent !== byId.get(it.id)) {
@@ -196,12 +211,15 @@ export function buildRows(items: ChatItem[]): Row[] {
 
 /**
  * Fine turno: sostituisce lo stato con la storia riletta dal file (risolve duplicati e messaggi tagliati tra
- * storia e eventi live), mantenendo ciò che la storia non porta: todo, agenti, contesto e richieste ancora senza risposta.
+ * storia e eventi live), mantenendo ciò che la storia non porta: todo, agenti, contesto, messaggi in coda e richieste
+ * ancora senza risposta.
  */
 export function reconcile(live: ChatState, history: ChatItem[]): ChatState {
   const known = new Set(history.filter((i) => i.kind === 'ask').map((i) => (i as Extract<ChatItem, { kind: 'ask' }>).requestId))
   const asks = live.items.filter((i) => i.kind === 'ask' && !i.answered && !known.has(i.requestId))
   // gli avvisi d'errore non sono nel file: restano, a meno che il file non ne porti già il testo
   const errors = live.items.filter((i) => i.kind === 'raw' && i.label === ERROR_LABEL && !isShownError(history, i.json))
-  return { items: [...history, ...errors, ...asks], todos: live.todos, tasks: live.tasks, contextUsedPct: live.contextUsedPct }
+  // i messaggi ancora in coda non sono nel file: la CLI li leggerà al prossimo turno
+  const queued = queuedMessages(live.items)
+  return { items: [...history, ...errors, ...asks, ...queued], todos: live.todos, tasks: live.tasks, contextUsedPct: live.contextUsedPct }
 }

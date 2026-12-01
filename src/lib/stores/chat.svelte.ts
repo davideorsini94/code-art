@@ -203,10 +203,11 @@ class ChatStore {
     this.update(sessionId, (s) => answerAsk(s, requestId))
   }
 
-  /** Per il compositore: mostra subito il messaggio inviato (la CLI non lo rimanda come evento). */
-  addUser(sessionId: string, text: string, images: string[] = []) {
+  /** Per il compositore: mostra subito il messaggio inviato; `queued` se Claude stava lavorando (resta in coda
+   *  finché la CLI non lo prende, evento `userEcho`). */
+  addUser(sessionId: string, text: string, images: string[] = [], queued = false) {
     this.flush()
-    this.update(sessionId, (s) => appendUser(s, `local:${crypto.randomUUID()}`, text, images))
+    this.update(sessionId, (s) => appendUser(s, `local:${crypto.randomUUID()}`, text, images, queued))
   }
 }
 

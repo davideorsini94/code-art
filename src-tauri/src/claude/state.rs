@@ -9,6 +9,12 @@ pub struct ConvState {
     pub open_asks: u32,
     pub turn_count: u32,
     pub seen_turn: u32,
+    /// Messaggi inviati che la CLI non ha ancora preso in carico (in coda): finché ce ne sono, a fine turno ne
+    /// partirà un altro e la conversazione resta `working`.
+    pub queued: u32,
+    /// Nel turno in corso è arrivata almeno un'eco (`UserEcho`): senza, il turno che finisce ha consumato il messaggio
+    /// che l'ha aperto (CLI senza eco).
+    pub echoed: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -36,7 +42,14 @@ fn ask_closed(mut cur: ConvState) -> ConvState {
 pub fn next_status(cur: ConvState, input: StateInput) -> ConvState {
     let mut s = cur;
     match input {
-        StateInput::UserSent => s.status = ConvStatus::Working,
+        StateInput::UserSent => {
+            s.status = ConvStatus::Working;
+            s.queued += 1;
+        }
+        StateInput::Event(ClaudeEvent::UserEcho { .. }) => {
+            s.queued = s.queued.saturating_sub(1);
+            s.echoed = true;
+        }
         StateInput::AskAnswered => return ask_closed(cur),
         StateInput::Event(ClaudeEvent::AskCancelled { .. }) => return ask_closed(cur),
         StateInput::Event(ClaudeEvent::Ask { .. }) => {
@@ -50,6 +63,14 @@ pub fn next_status(cur: ConvState, input: StateInput) -> ConvState {
             }
             s.turn_count += 1;
             s.open_asks = 0;
+            if !s.echoed {
+                s.queued = s.queued.saturating_sub(1);
+            }
+            s.echoed = false;
+            // messaggi ancora in coda: la CLI apre da sé il turno successivo
+            if s.queued > 0 {
+                return s;
+            }
             s.status = if s.seen_turn < s.turn_count { ConvStatus::Waiting } else { ConvStatus::Idle };
         }
         StateInput::Event(_) => {}
@@ -60,6 +81,8 @@ pub fn next_status(cur: ConvState, input: StateInput) -> ConvState {
             }
         }
         StateInput::ProcessExited => {
+            s.queued = 0;
+            s.echoed = false;
             if s.status == ConvStatus::Working {
                 s.status = ConvStatus::Waiting;
             }
@@ -74,7 +97,7 @@ mod tests {
     use crate::claude::protocol::AskType;
 
     fn st(status: ConvStatus, open_asks: u32, turn_count: u32, seen_turn: u32) -> ConvState {
-        ConvState { status, open_asks, turn_count, seen_turn }
+        ConvState { status, open_asks, turn_count, seen_turn, ..ConvState::default() }
     }
     fn ask() -> ClaudeEvent {
         ClaudeEvent::Ask {
@@ -98,6 +121,31 @@ mod tests {
     }
 
     use ConvStatus::*;
+
+    fn echo() -> ClaudeEvent {
+        ClaudeEvent::UserEcho { text: "m".into() }
+    }
+
+    #[test]
+    fn queued_messages_keep_the_conversation_working_until_the_last_turn() {
+        use StateInput::{Event as E, UserSent};
+        let (te, ec) = (turn_end(), echo());
+        // il secondo messaggio arriva a fine turno: la CLI apre un altro turno, si resta `working`
+        let s = run(st(Idle, 0, 0, 0), &[UserSent, E(&ec), UserSent, E(&te)]);
+        assert_eq!((s.status, s.queued, s.turn_count), (Working, 1, 1));
+        let s = run(s, &[E(&ec), E(&te)]);
+        assert_eq!((s.status, s.queued, s.turn_count), (Waiting, 0, 2));
+        // infilato nel turno in corso: un solo turno per due messaggi
+        let s = run(st(Idle, 0, 0, 0), &[UserSent, E(&ec), UserSent, E(&ec), E(&te)]);
+        assert_eq!((s.status, s.queued), (Waiting, 0));
+        // CLI senza eco: ogni fine turno consuma un messaggio
+        let s = run(st(Idle, 0, 0, 0), &[UserSent, UserSent, E(&te)]);
+        assert_eq!((s.status, s.queued), (Working, 1));
+        assert_eq!(run(s, &[E(&te)]).status, Waiting);
+        // il processo esce: la coda si perde
+        let s = run(st(Idle, 0, 0, 0), &[UserSent, UserSent, StateInput::ProcessExited]);
+        assert_eq!((s.status, s.queued), (Waiting, 0));
+    }
 
     #[test]
     fn transition_table() {
@@ -124,8 +172,10 @@ mod tests {
             ("exit while idle", st(Idle, 0, 0, 0), StateInput::ProcessExited, st(Idle, 0, 0, 0)),
             ("exit while waiting", st(Waiting, 1, 0, 0), StateInput::ProcessExited, st(Waiting, 1, 0, 0)),
         ];
+        // la coda (`queued`/`echoed`) ha il suo test: qui contano stato, richieste e turni
+        let core = |s: ConvState| (s.status, s.open_asks, s.turn_count, s.seen_turn);
         for (name, from, input, want) in cases {
-            assert_eq!(next_status(from, input), want, "{name}");
+            assert_eq!(core(next_status(from, input)), core(want), "{name}");
         }
     }
 
