@@ -964,11 +964,7 @@ impl Engine {
                 saved
             }
             ClaudeEvent::TurnEnd { context_used_pct: Some(p), .. } => store.set_conversation_context(session_id, f64::from(*p)).is_ok(),
-            ClaudeEvent::Unknown { label, json } if label == "system/status" => {
-                let mode = serde_json::from_str::<Value>(json).ok().and_then(|v| v["permissionMode"].as_str().map(String::from));
-                mode.filter(|m| valid_permission_mode(m))
-                    .is_some_and(|m| store.set_conversation_permission_mode(session_id, &m).is_ok())
-            }
+            ClaudeEvent::PermissionMode { mode } => valid_permission_mode(mode) && store.set_conversation_permission_mode(session_id, mode).is_ok(),
             _ => false,
         }
     }
@@ -1338,6 +1334,16 @@ mod tests {
         let bad_model = StartOpts { model: Some("--dangerously".into()), ..Default::default() };
         assert!(env.engine.start("p1", bad_model).is_err());
         assert!(env.engine.start("nessuno", StartOpts::default()).is_err());
+    }
+
+    #[test]
+    fn a_mode_change_decided_by_the_cli_is_saved() {
+        let fx = fixture("mode-change");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.send("p1", &sid, "ciao", &[]).unwrap();
+        wait_until("fine turno", || env.sink.has_kind(&sid, "turnEnd"));
+        assert_eq!(env.store.get_conversation(&sid).unwrap().unwrap().permission_mode, "acceptEdits");
     }
 
     #[test]

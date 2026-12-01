@@ -69,6 +69,14 @@ Ogni riga stdout è un oggetto JSON con `type`. Righe osservate:
 | `control_response` | | risposta della CLI a una `control_request` dell'host |
 | `rate_limit_event` | | stato limiti abbonamento |
 
+In Code Art (`protocol.rs`): delle righe `system` contano `init`, `compact_boundary` (riga «Contesto compattato»),
+`status` con `permissionMode` (evento `permissionMode`, salvato dal motore) e `task_started` / `task_progress` /
+`task_updated` / `task_notification` (evento `task`: la striscia degli agenti in esecuzione sopra il compositore).
+`task_started` porta `description`, `subagent_type`, `is_backgrounded`; `task_progress` il passo in corso in
+`description` (es. `"Running Print contents of uno.txt"`), `last_tool_name` e `usage` (`total_tokens`, `tool_uses`,
+`duration_ms`); `task_updated` (`patch.status`) e `task_notification` (`status`) la fine. Le altre righe `system` non
+producono eventi.
+
 **Regola per il parser:** qualunque `type` o `subtype` sconosciuto va ignorato senza errore
 (fixture `unknown.jsonl` contiene la riga inventata `{"type":"future-thing"}` subito dopo `init`).
 Tutte le righe, tranne `control_*`, portano `session_id`; quasi tutte un `uuid`.

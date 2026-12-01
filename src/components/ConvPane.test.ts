@@ -66,6 +66,19 @@ describe('ConvPane', () => {
     conversations.activeId = null
   })
 
+  it('shows the running agents even when the turn is over (background agents)', async () => {
+    conversations.all = [{ ...conv, status: 'idle' }]
+    conversations.activeId = 's1'
+    const s = initialState([])
+    chat.states = { ...chat.states, s1: { ...s, tasks: [{ id: 'bg', toolUseId: 't', description: 'Indicizzare il progetto', agentType: 'Explore', activity: 'Running Grep', lastTool: 'Grep', tokens: null, toolUses: 1, durationMs: null, status: 'running', background: true, startedAt: null }] } }
+    render(ConvPane)
+    flushSync()
+    const strip = await screen.findByRole('region', { name: 'Agenti in esecuzione' })
+    expect(strip.textContent).toContain('Indicizzare il progetto')
+    expect(screen.queryByRole('status', { name: /Sta / })).toBeNull()
+    conversations.activeId = null
+  })
+
   it('marks the conversation viewed on id or status change only, not on every upsert', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     vi.mocked(ipc.convMarkViewed).mockClear()

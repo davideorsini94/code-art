@@ -3,6 +3,7 @@
   import ChatItem from './ChatItem.svelte'
   import TodoStrip from './TodoStrip.svelte'
   import ActivityLine from './ActivityLine.svelte'
+  import AgentsStrip from './AgentsStrip.svelte'
   import Composer from './Composer.svelte'
   import ConvTabs from './ConvTabs.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -163,6 +164,7 @@
     </div>
 
     <div class="bottom">
+      {#if cs}<AgentsStrip tasks={cs.tasks} items={cs.items} />{/if}
       {#if cs && conv.status === 'working'}<ActivityLine items={cs.items} />{/if}
       {#if cs}<TodoStrip todos={cs.todos} />{/if}
       <div class="composer-slot" data-slot="composer">

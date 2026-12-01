@@ -56,6 +56,12 @@ export type ClaudeEvent =
   | { kind: 'turnEnd'; contextUsedPct: number | null; isError: boolean }
   | { kind: 'controlResponse'; requestId: string; ok: boolean; payload: unknown }
   | { kind: 'rateLimit'; windows: RateWindow[] }
+  | { kind: 'permissionMode'; mode: string }
+  | {
+      kind: 'task'; id: string; toolUseId: string | null; description: string | null; agentType: string | null; activity: string | null
+      lastTool: string | null; tokens: number | null; toolUses: number | null; durationMs: number | null; status: string | null
+      background: boolean | null; at: string | null
+    }
   | { kind: 'unknown'; label: string; json: string }
 
 /** Esito di `claude_check`. */

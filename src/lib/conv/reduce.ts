@@ -2,9 +2,36 @@ import { ERROR_LABEL, type ChatItem, type ClaudeEvent, type Todo } from '../type
 
 /** Un todo ricostruito dai `todoDelta`: l'id serve per fondere le variazioni. */
 export type TodoItem = Todo & { id: string }
-export type ChatState = { items: ChatItem[]; todos: TodoItem[]; contextUsedPct: number | null }
+/** Un agente lanciato da Claude (righe `system/task_*`), ricostruito fondendo avvio, avanzamenti e fine. */
+export type AgentTask = {
+  id: string
+  /** Id dello strumento `Agent` che lo ha lanciato (i suoi passi hanno questo `parentId`). */
+  toolUseId: string | null
+  description: string
+  agentType: string | null
+  /** Passo in corso secondo la CLI (es. "Running Print contents of uno.txt"). */
+  activity: string | null
+  lastTool: string | null
+  tokens: number | null
+  toolUses: number | null
+  durationMs: number | null
+  /** `running`, poi quello finale (`completed`, `failed`, `killed`…). */
+  status: string
+  background: boolean
+  /** Avvio in ms Unix (dal `written_at` della CLI), per il tempo trascorso dal vivo. */
+  startedAt: number | null
+}
+export type ChatState = { items: ChatItem[]; todos: TodoItem[]; tasks: AgentTask[]; contextUsedPct: number | null }
 
-export const initialState = (history: ChatItem[]): ChatState => ({ items: history, todos: [], contextUsedPct: null })
+export const initialState = (history: ChatItem[]): ChatState => ({ items: history, todos: [], tasks: [], contextUsedPct: null })
+
+const parseAt = (at: string | null): number | null => {
+  const ms = at ? Date.parse(at) : NaN
+  return Number.isFinite(ms) ? ms : null
+}
+
+/** Finiti tutti gli agenti, la lista si svuota: un agente finito resta visibile solo finché un altro lavora ancora. */
+const settleTasks = (tasks: AgentTask[]): AgentTask[] => (tasks.some((t) => t.status === 'running') ? tasks : [])
 
 const STATUSES: Todo['status'][] = ['pending', 'in_progress', 'completed']
 const asStatus = (s: string): Todo['status'] => (STATUSES.includes(s as Todo['status']) ? (s as Todo['status']) : 'pending')
@@ -64,8 +91,35 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       else d.todos[i] = { ...d.todos[i], text: ev.text ?? d.todos[i].text, status: ev.status ? asStatus(ev.status) : d.todos[i].status }
       return
     }
+    case 'task': {
+      const i = d.tasks.findIndex((t) => t.id === ev.id)
+      const cur: AgentTask = i >= 0 ? d.tasks[i] : {
+        id: ev.id, toolUseId: null, description: '', agentType: null, activity: null, lastTool: null, tokens: null,
+        toolUses: null, durationMs: null, status: 'running', background: false, startedAt: parseAt(ev.at),
+      }
+      const next: AgentTask = {
+        ...cur,
+        toolUseId: ev.toolUseId ?? cur.toolUseId,
+        description: ev.description ?? cur.description,
+        agentType: ev.agentType ?? cur.agentType,
+        activity: ev.activity ?? cur.activity,
+        lastTool: ev.lastTool ?? cur.lastTool,
+        tokens: ev.tokens ?? cur.tokens,
+        toolUses: ev.toolUses ?? cur.toolUses,
+        durationMs: ev.durationMs ?? cur.durationMs,
+        status: ev.status ?? cur.status,
+        background: ev.background ?? cur.background,
+      }
+      // un avanzamento arrivato dopo la fine non riapre l'agente; uno sconosciuto che arriva già finito non si mostra
+      if (i >= 0) d.tasks[i] = next
+      else if (next.status === 'running') d.tasks.push(next)
+      d.tasks = settleTasks(d.tasks)
+      return
+    }
     case 'turnEnd':
       d.contextUsedPct = ev.contextUsedPct
+      // a fine turno gli agenti in primo piano sono finiti (anche se interrotti): restano solo quelli in background
+      d.tasks = settleTasks(d.tasks.filter((t) => t.background))
       return
     case 'unknown':
       // lo stesso errore già mostrato come messaggio sintetico della CLI: una volta sola
@@ -75,6 +129,7 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
     case 'init':
     case 'controlResponse':
     case 'rateLimit':
+    case 'permissionMode':
       return
   }
 }
@@ -87,7 +142,7 @@ function markAnswered(d: ChatState, requestId: string) {
   if (i >= 0) d.items[i] = { ...(d.items[i] as Extract<ChatItem, { kind: 'ask' }>), answered: true }
 }
 
-const draft = (s: ChatState): ChatState => ({ items: [...s.items], todos: [...s.todos], contextUsedPct: s.contextUsedPct })
+const draft = (s: ChatState): ChatState => ({ items: [...s.items], todos: [...s.todos], tasks: [...s.tasks], contextUsedPct: s.contextUsedPct })
 
 /** Funzione pura: lo stato in ingresso non viene modificato. Un evento che riferisce un id inesistente non fa nulla. */
 export function reduce(state: ChatState, ev: ClaudeEvent): ChatState {
@@ -141,12 +196,12 @@ export function buildRows(items: ChatItem[]): Row[] {
 
 /**
  * Fine turno: sostituisce lo stato con la storia riletta dal file (risolve duplicati e messaggi tagliati tra
- * storia e eventi live), mantenendo ciò che la storia non porta: todo, contesto e richieste ancora senza risposta.
+ * storia e eventi live), mantenendo ciò che la storia non porta: todo, agenti, contesto e richieste ancora senza risposta.
  */
 export function reconcile(live: ChatState, history: ChatItem[]): ChatState {
   const known = new Set(history.filter((i) => i.kind === 'ask').map((i) => (i as Extract<ChatItem, { kind: 'ask' }>).requestId))
   const asks = live.items.filter((i) => i.kind === 'ask' && !i.answered && !known.has(i.requestId))
   // gli avvisi d'errore non sono nel file: restano, a meno che il file non ne porti già il testo
   const errors = live.items.filter((i) => i.kind === 'raw' && i.label === ERROR_LABEL && !isShownError(history, i.json))
-  return { items: [...history, ...errors, ...asks], todos: live.todos, contextUsedPct: live.contextUsedPct }
+  return { items: [...history, ...errors, ...asks], todos: live.todos, tasks: live.tasks, contextUsedPct: live.contextUsedPct }
 }

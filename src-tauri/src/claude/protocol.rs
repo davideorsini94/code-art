@@ -77,6 +77,25 @@ pub enum ClaudeEvent {
     ControlResponse { request_id: String, ok: bool, payload: Value },
     /// Limiti d'uso dell'account (`rate_limit_event`): valgono per tutto l'account, non solo per la conversazione.
     RateLimit { windows: Vec<RateWindow> },
+    /// La CLI ha cambiato da sé la modalità dei permessi (`system/status` con `permissionMode`, es. uscendo dal piano).
+    PermissionMode { mode: String },
+    /// Un agente in esecuzione (righe `system/task_*`): avvio, avanzamento, fine. Ogni riga porta solo una parte dei
+    /// campi: chi consuma fonde quelli presenti (`None` = invariato). `status` vale `running` all'avvio, poi quello
+    /// finale (`completed`, `failed`, `killed`…); l'avanzamento non lo cambia. `at` è il `written_at` della riga (ISO).
+    Task {
+        id: String,
+        tool_use_id: Option<String>,
+        description: Option<String>,
+        agent_type: Option<String>,
+        activity: Option<String>,
+        last_tool: Option<String>,
+        tokens: Option<u64>,
+        tool_uses: Option<u64>,
+        duration_ms: Option<u64>,
+        status: Option<String>,
+        background: Option<bool>,
+        at: Option<String>,
+    },
     /// Qualunque riga non gestita (o JSON non valido). `label` = `type` o `type/subtype`.
     Unknown { label: String, json: String },
 }
@@ -177,14 +196,21 @@ fn parent_id(v: &Value) -> Option<String> {
 /// Etichetta della riga mostrata dopo una compattazione del contesto (dal vivo e nella storia letta da file).
 pub const COMPACT_LABEL: &str = "Contesto compattato";
 
-/// Delle righe `system` contano solo `init` e la compattazione: le altre (stato della richiesta, token di thinking,
-/// hook, avanzamento dei subagent `task_progress`, riepiloghi…) sono avanzamento interno della CLI, e ogni versione ne
-/// aggiunge di nuove. Mostrarle riempirebbe la chat di righe tecniche: l'attività in corso la ricava l'interfaccia
-/// dagli eventi veri (thinking, strumenti, testo).
+/// Delle righe `system` contano `init`, la compattazione e gli agenti (`task_*`, per il pannello degli agenti in
+/// esecuzione): le altre (stato della richiesta, token di thinking, hook, riepiloghi…) sono avanzamento interno della
+/// CLI, e ogni versione ne aggiunge di nuove. Mostrarle riempirebbe la chat di righe tecniche: l'attività in corso la
+/// ricava l'interfaccia dagli eventi veri (thinking, strumenti, testo).
 fn parse_system(v: &Value, line: &str) -> Vec<ClaudeEvent> {
     let sub = v.get("subtype").and_then(Value::as_str);
     if sub == Some("compact_boundary") {
         return vec![unknown(COMPACT_LABEL, line)];
+    }
+    if let Some(task) = sub.and_then(|sub| parse_task(v, sub)) {
+        return vec![task];
+    }
+    if sub == Some("status") {
+        return v.get("permissionMode").and_then(Value::as_str).filter(|m| !m.is_empty())
+            .map(|m| vec![ClaudeEvent::PermissionMode { mode: m.to_string() }]).unwrap_or_default();
     }
     if sub != Some("init") {
         return vec![];
@@ -196,6 +222,42 @@ fn parse_system(v: &Value, line: &str) -> Vec<ClaudeEvent> {
         tools: str_list(v, "tools"),
         permission_mode: s(v, "permissionMode"),
     }]
+}
+
+/// `task_started` / `task_progress` / `task_updated` / `task_notification` → `Task`; le altre `task_*` (es. il
+/// riepilogo `task_summary`, senza `task_id`) no.
+fn parse_task(v: &Value, sub: &str) -> Option<ClaudeEvent> {
+    let id = v.get("task_id").and_then(Value::as_str).filter(|x| !x.is_empty())?.to_string();
+    let opt = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).filter(|x| !x.is_empty()).map(String::from);
+    let usage = v.get("usage");
+    let num = |k: &str| usage.and_then(|u| u.get(k)).and_then(Value::as_u64);
+    let status = match sub {
+        "task_started" => Some("running".to_string()),
+        "task_progress" => None,
+        "task_updated" => v.get("patch").and_then(|p| opt(p, "status")),
+        "task_notification" => opt(v, "status"),
+        _ => return None,
+    };
+    let (description, activity) = match sub {
+        // nell'avanzamento `description` è il passo in corso (es. "Running Print contents of uno.txt")
+        "task_progress" => (None, opt(v, "description")),
+        "task_updated" => (None, None),
+        _ => (opt(v, "description"), None),
+    };
+    Some(ClaudeEvent::Task {
+        id,
+        tool_use_id: opt(v, "tool_use_id"),
+        description,
+        agent_type: opt(v, "subagent_type").or_else(|| opt(v, "task_type")),
+        activity,
+        last_tool: opt(v, "last_tool_name"),
+        tokens: num("total_tokens"),
+        tool_uses: num("tool_uses"),
+        duration_ms: num("duration_ms"),
+        status,
+        background: v.get("is_backgrounded").and_then(Value::as_bool),
+        at: opt(v, "written_at"),
+    })
 }
 
 /// Solo i delta di testo e thinking; gli altri eventi SSE (start/stop, input parziale degli strumenti,
@@ -423,6 +485,8 @@ mod tests {
             ClaudeEvent::TurnEnd { .. } => "turnEnd",
             ClaudeEvent::ControlResponse { .. } => "controlResponse",
             ClaudeEvent::RateLimit { .. } => "rateLimit",
+            ClaudeEvent::Task { .. } => "task",
+            ClaudeEvent::PermissionMode { .. } => "permissionMode",
             ClaudeEvent::Unknown { .. } => "unknown",
         }
     }
@@ -674,8 +738,9 @@ mod tests {
     #[test]
     fn internal_progress_lines_produce_nothing() {
         for l in [
-            r#"{"type":"system","subtype":"task_progress","task_id":"t","description":"x"}"#,
             r#"{"type":"system","subtype":"una_novita_futura"}"#,
+            r#"{"type":"system","subtype":"task_summary","detail":"Leggere due.txt"}"#,
+            r#"{"type":"system","subtype":"task_progress","description":"senza id"}"#,
             r#"{"type":"system","subtype":"status","status":"requesting"}"#,
             r#"{"type":"system","subtype":"thinking_tokens","estimated_tokens":50,"estimated_tokens_delta":50}"#,
             r#"{"type":"system","subtype":"hook_started","hook_id":"h","hook_name":"SessionStart:startup"}"#,
@@ -684,9 +749,36 @@ mod tests {
         ] {
             assert!(parse_line(l).is_empty(), "{l}");
         }
+        // il cambio di modalità deciso dalla CLI arriva come evento (il motore lo salva)
+        assert_eq!(parse_line(r#"{"type":"system","subtype":"status","status":null,"permissionMode":"acceptEdits"}"#), [ClaudeEvent::PermissionMode { mode: "acceptEdits".into() }]);
         // la compattazione resta visibile, con un'etichetta leggibile
         let evs = parse_line(r#"{"type":"system","subtype":"compact_boundary"}"#);
         assert!(matches!(&evs[0], ClaudeEvent::Unknown { label, .. } if label == COMPACT_LABEL));
+    }
+
+    #[test]
+    fn task_lines_give_the_running_agents() {
+        let task = |l: &str| match parse_line(l).as_slice() {
+            [ev @ ClaudeEvent::Task { .. }] => ev.clone(),
+            evs => panic!("{evs:?}"),
+        };
+        let started = task(r#"{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","description":"Leggere uno.txt","subagent_type":"general-purpose","is_backgrounded":false,"spawn_depth":1,"task_type":"local_agent","prompt":"…","written_at":"2026-12-01T10:09:18.592Z"}"#);
+        assert_eq!(started, ClaudeEvent::Task {
+            id: "a1".into(), tool_use_id: Some("toolu_1".into()), description: Some("Leggere uno.txt".into()),
+            agent_type: Some("general-purpose".into()), activity: None, last_tool: None, tokens: None, tool_uses: None,
+            duration_ms: None, status: Some("running".into()), background: Some(false), at: Some("2026-12-01T10:09:18.592Z".into()),
+        });
+        let progress = task(r#"{"type":"system","subtype":"task_progress","task_id":"a1","tool_use_id":"toolu_1","description":"Running Print contents of uno.txt","subagent_type":"general-purpose","usage":{"total_tokens":39796,"tool_uses":2,"duration_ms":4537},"last_tool_name":"Bash"}"#);
+        let ClaudeEvent::Task { description, activity, last_tool, tokens, tool_uses, duration_ms, status, .. } = progress else { unreachable!() };
+        assert_eq!((description, activity.as_deref(), last_tool.as_deref()), (None, Some("Running Print contents of uno.txt"), Some("Bash")));
+        assert_eq!((tokens, tool_uses, duration_ms, status), (Some(39796), Some(2), Some(4537), None));
+        let ClaudeEvent::Task { status, .. } = task(r#"{"type":"system","subtype":"task_updated","task_id":"a1","patch":{"status":"completed","end_time":1}}"#) else { unreachable!() };
+        assert_eq!(status.as_deref(), Some("completed"));
+        let ClaudeEvent::Task { status, description, .. } = task(r#"{"type":"system","subtype":"task_notification","task_id":"a1","description":"Leggere uno.txt","status":"failed","summary":"x"}"#) else { unreachable!() };
+        assert_eq!((status.as_deref(), description.as_deref()), (Some("failed"), Some("Leggere uno.txt")));
+        // un agente non locale (es. una shell in background) prende il tipo del task
+        let ClaudeEvent::Task { agent_type, .. } = task(r#"{"type":"system","subtype":"task_started","task_id":"b","task_type":"local_bash","description":"npm run dev"}"#) else { unreachable!() };
+        assert_eq!(agent_type.as_deref(), Some("local_bash"));
     }
 
     #[test]

@@ -192,3 +192,48 @@ describe('error notices', () => {
     expect((s.items[0] as Extract<ChatItem, { kind: 'ask' }>).questions).toEqual(q)
   })
 })
+
+describe('agents (task events)', () => {
+  const task = (over: Partial<Extract<ClaudeEvent, { kind: 'task' }>>): ClaudeEvent => ({
+    kind: 'task', id: 'a1', toolUseId: null, description: null, agentType: null, activity: null, lastTool: null, tokens: null,
+    toolUses: null, durationMs: null, status: null, background: null, at: null, ...over,
+  })
+  const started = (id: string, over: Partial<Extract<ClaudeEvent, { kind: 'task' }>> = {}) =>
+    task({ id, toolUseId: `tu-${id}`, description: `Leggere ${id}`, agentType: 'general-purpose', status: 'running', background: false, at: '2026-12-01T10:09:18.592Z', ...over })
+
+  it('merges start, progress and end; progress keeps the description and status', () => {
+    let s = reduceAll(initialState([]), [started('a1'), task({ id: 'a1', activity: 'Running Print contents of uno.txt', lastTool: 'Bash', tokens: 39796, toolUses: 2, durationMs: 4537 })])
+    expect(s.tasks).toEqual([{
+      id: 'a1', toolUseId: 'tu-a1', description: 'Leggere a1', agentType: 'general-purpose', activity: 'Running Print contents of uno.txt',
+      lastTool: 'Bash', tokens: 39796, toolUses: 2, durationMs: 4537, status: 'running', background: false, startedAt: Date.parse('2026-12-01T10:09:18.592Z'),
+    }])
+    s = reduce(s, task({ id: 'a1', status: 'completed' }))
+    expect(s.tasks).toEqual([]) // l'ultimo che finisce svuota la lista
+  })
+
+  it('a finished agent stays listed while another still runs, then all go', () => {
+    let s = reduceAll(initialState([]), [started('a1'), started('a2'), task({ id: 'a1', status: 'completed' })])
+    expect(s.tasks.map((t) => [t.id, t.status])).toEqual([['a1', 'completed'], ['a2', 'running']])
+    s = reduce(s, task({ id: 'a1', activity: 'tardivo' })) // un avanzamento dopo la fine non lo riapre
+    expect(s.tasks[0].status).toBe('completed')
+    s = reduce(s, task({ id: 'a2', status: 'failed' }))
+    expect(s.tasks).toEqual([])
+  })
+
+  it('an unknown agent arriving already finished is not shown', () => {
+    expect(reduce(initialState([]), task({ id: 'x', status: 'completed', description: 'vecchio' })).tasks).toEqual([])
+  })
+
+  it('turn end drops foreground agents (finished or interrupted) and keeps background ones', () => {
+    let s = reduceAll(initialState([]), [started('a1'), started('bg', { background: true })])
+    s = reduce(s, { kind: 'turnEnd', contextUsedPct: 1, isError: false })
+    expect(s.tasks.map((t) => t.id)).toEqual(['bg'])
+    s = reduce(initialState([]), started('a1'))
+    expect(reduce(s, { kind: 'turnEnd', contextUsedPct: 1, isError: true }).tasks).toEqual([])
+  })
+
+  it('reconcile keeps the live agents', () => {
+    const live = reduce(initialState([]), started('bg', { background: true }))
+    expect(reconcile(live, []).tasks.map((t) => t.id)).toEqual(['bg'])
+  })
+})
