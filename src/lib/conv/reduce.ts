@@ -178,9 +178,13 @@ export function answerAsk(state: ChatState, requestId: string): ChatState {
 }
 
 /** Aggiunge un messaggio inviato da qui, in attesa dell'eco della CLI; `queued` se Claude stava lavorando. */
-export function appendUser(state: ChatState, id: string, text: string, images: string[], queued = false): ChatState {
+/** `files`: nomi degli allegati che non sono immagini (PDF e altri file), solo da mostrare. */
+export function appendUser(state: ChatState, id: string, text: string, images: string[], queued = false, files: string[] = []): ChatState {
   const d = draft(state)
-  d.items.push(queued ? { kind: 'user', id, text, images, awaiting: true, queued: true } : { kind: 'user', id, text, images, awaiting: true })
+  const item: Extract<ChatItem, { kind: 'user' }> = { kind: 'user', id, text, images, awaiting: true }
+  if (files.length) item.files = files
+  if (queued) item.queued = true
+  d.items.push(item)
   return d
 }
 

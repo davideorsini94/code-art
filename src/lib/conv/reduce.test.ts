@@ -241,6 +241,12 @@ describe('agents (task events)', () => {
 describe('queued messages', () => {
   const ids = (s: ReturnType<typeof initialState>) => s.items.map((i) => i.id)
 
+  it('attached file names are kept on the user item only when there are some', () => {
+    const s = appendUser(appendUser(initialState([]), 'local:1', 'leggi', [], false, ['doc.pdf', 'nota.txt']), 'local:2', 'ciao', [])
+    expect(s.items[0]).toEqual({ kind: 'user', id: 'local:1', text: 'leggi', images: [], files: ['doc.pdf', 'nota.txt'], awaiting: true })
+    expect(s.items[1]).not.toHaveProperty('files')
+  })
+
   it('a message sent while working stays out of the chat until the CLI takes it, then lands where Claude reads it', () => {
     let s = appendUser(initialState([]), 'local:1', 'primo', [])
     s = reduce(s, { kind: 'userEcho', text: 'primo' })

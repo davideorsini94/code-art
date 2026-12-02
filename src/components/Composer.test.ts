@@ -10,6 +10,7 @@ vi.mock('../lib/ipc', () => ({
   convSetEffort: vi.fn(async () => {}),
   convSetPermissionMode: vi.fn(async () => {}),
   convSaveImage: vi.fn(async () => '/tmp/CodeArt/images/x.png'),
+  convSaveAttachment: vi.fn(async (_b: Uint8Array, name: string) => `/tmp/CodeArt/attachments/u/${name}`),
   convHistory: vi.fn(async () => []),
   convPending: vi.fn(async () => []),
   convArchive: vi.fn(async () => {}),
@@ -50,7 +51,7 @@ describe('Composer', () => {
     await fireEvent.input(ta, { target: { value: '<img src=x onerror=1> `rm -rf`' } })
     await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
     await waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', []))
-    await waitFor(() => expect(add).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', [], false))
+    await waitFor(() => expect(add).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', [], false, []))
     expect(ta.value).toBe('')
     expect(localStorage.getItem('codeart.draft.s1')).toBeNull()
   })
@@ -81,7 +82,7 @@ describe('Composer', () => {
     await fireEvent.input(ta, { target: { value: 'altro' } })
     await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
     await vi.waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', 'altro', []))
-    await vi.waitFor(() => expect(add).toHaveBeenCalledWith('s1', 'altro', [], true))
+    await vi.waitFor(() => expect(add).toHaveBeenCalledWith('s1', 'altro', [], true, []))
     expect(ta.value).toBe('')
     await fireEvent.click(screen.getByRole('button', { name: 'Interrompi' }))
     await fireEvent.keyDown(ta, { key: 'Escape' })
@@ -222,7 +223,7 @@ describe('Composer', () => {
     render(Composer, { conv: base })
     const ta = screen.getByLabelText('Messaggio')
     for (let i = 0; i < 11; i++) await paste(ta, [png(8, `i${i}.png`)])
-    await screen.findByText('al massimo 10 immagini per messaggio')
+    await screen.findByText('al massimo 10 allegati per messaggio')
     expect(screen.getAllByRole('img').filter((e) => e.tagName === 'IMG')).toHaveLength(10)
   })
 
@@ -231,8 +232,57 @@ describe('Composer', () => {
     const ta = screen.getByLabelText('Messaggio')
     for (const n of [1, 2]) await paste(ta, [png(14 * 1024 * 1024, `g${n}.png`)])
     await paste(ta, [png(14 * 1024 * 1024, 'g3.png')])
-    await screen.findByText('immagini troppo grandi: al massimo 30 MB per messaggio')
+    await screen.findByText('allegati troppo grandi: al massimo 30 MB per messaggio')
     expect(screen.queryByAltText('g3.png')).toBeNull()
+  })
+
+  const file = (body: string, name: string, type = '') => new File([body], name, { type })
+
+  it('chosen files are saved once, sent after the images as paths, shown as chips that clear on send', async () => {
+    const add = vi.spyOn(chat, 'addUser')
+    render(Composer, { conv: base })
+    const picker = screen.getByTestId('file-picker') as HTMLInputElement
+    const chosen = [file('%PDF-1.4', 'doc.pdf', 'application/pdf'), file('ciao', 'nota due.txt', 'text/plain'), file('x', 'dati.csv')]
+    Object.defineProperty(picker, 'files', { value: chosen, configurable: true })
+    await fireEvent.change(picker)
+    const chips = await screen.findByRole('list', { name: 'File allegati' })
+    await waitFor(() => expect(chips.querySelectorAll('li')).toHaveLength(3))
+    await fireEvent.input(screen.getByLabelText('Messaggio'), { target: { value: 'leggi' } })
+    await fireEvent.keyDown(screen.getByLabelText('Messaggio'), { key: 'Enter', metaKey: true })
+    await waitFor(() =>
+      expect(ipc.convSend).toHaveBeenCalledWith('s1', 'leggi', [
+        '/tmp/CodeArt/attachments/u/doc.pdf',
+        '/tmp/CodeArt/attachments/u/nota due.txt',
+        '/tmp/CodeArt/attachments/u/dati.csv',
+      ]),
+    )
+    expect(ipc.convSaveAttachment).toHaveBeenCalledTimes(3)
+    expect(add).toHaveBeenCalledWith('s1', 'leggi', [], false, ['doc.pdf', 'nota due.txt', 'dati.csv'])
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'File allegati' })).toBeNull())
+  })
+
+  it('a pasted non-image file becomes an attachment and can be sent alone or removed', async () => {
+    render(Composer, { conv: base })
+    const ta = screen.getByLabelText('Messaggio')
+    await paste(ta, [file('a', 'a.log'), file('b', 'b.log')])
+    await fireEvent.click(await screen.findByLabelText('Rimuovi a.log'))
+    expect(screen.queryByLabelText('Rimuovi a.log')).toBeNull()
+    await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
+    await waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', '', ['/tmp/CodeArt/attachments/u/b.log']))
+  })
+
+  it('refuses empty and oversized files, and counts files with images toward the 10 limit', async () => {
+    render(Composer, { conv: base })
+    const ta = screen.getByLabelText('Messaggio')
+    await paste(ta, [file('', 'vuoto.txt')])
+    await screen.findByText('vuoto.txt è vuoto')
+    await paste(ta, [new File([new Uint8Array(21 * 1024 * 1024)], 'enorme.bin')])
+    await screen.findByText('enorme.bin è troppo grande (massimo 20 MB)')
+    for (let i = 0; i < 9; i++) await paste(ta, [png(8, `i${i}.png`)])
+    await paste(ta, [file('x', 'decimo.txt')])
+    await screen.findByLabelText('Rimuovi decimo.txt')
+    await paste(ta, [file('x', 'undicesimo.txt')])
+    await screen.findByText('al massimo 10 allegati per messaggio')
   })
 
   it("does not wipe text typed while the send is in flight", async () => {

@@ -10,19 +10,21 @@
   import { chat } from '../lib/stores/chat.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
   import { projectStore } from '../lib/stores/project.svelte'
-  import { convInterrupt, convSaveImage, convSend, convSetEffort, convSetModel, convSetPermissionMode } from '../lib/ipc'
+  import { convInterrupt, convSaveAttachment, convSaveImage, convSend, convSetEffort, convSetModel, convSetPermissionMode } from '../lib/ipc'
   import { errorText } from '../lib/errors'
   import { BUILTIN_COMMANDS, completeSlash, slashMatches } from '../lib/conv/slash'
   import { displayedModel, modelLabel, modelOptions } from '../lib/conv/model'
   import { tooltip } from '../lib/tooltip'
   import { clearDraft, loadDraft, saveDraft } from '../lib/conv/draft'
-  import { MAX_IMAGES, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, PATH_DRAG_TYPE, imageExt, mentionFor } from '../lib/conv/paths'
+  import { MAX_FILE_BYTES, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, PATH_DRAG_TYPE, imageExt, mentionFor } from '../lib/conv/paths'
   import { EFFORTS, PERMISSION_MODES as MODES, UNTRUSTED_HINT } from '../lib/conv/labels'
   import type { Conversation } from '../lib/types'
 
   let { conv }: { conv: Conversation } = $props()
 
   type Thumb = { url: string; bytes: Uint8Array; ext: string; name: string; path?: string }
+  /** Allegato che non è un'immagine (PDF, testo, altro): il motore lo manda a Claude come documento. */
+  type Attachment = { name: string; bytes: Uint8Array; path?: string }
 
   const sessionId = $derived(conv.sessionId)
   const working = $derived(conv.status === 'working')
@@ -41,6 +43,8 @@
   let text = $state(loadDraft(sessionId))
   let cursor = $state(0)
   let thumbs = $state<Thumb[]>([])
+  let files = $state<Attachment[]>([])
+  let picker = $state<HTMLInputElement>()
   let error = $state<string | null>(null)
   let busy = $state(false)
   let pick = $state(0)
@@ -99,13 +103,47 @@
     void setCursor(pre.length + lead.length + s.length + 1)
   }
 
-  /** Controlli di numero e dimensione sulle miniature attuali; ritorna il messaggio d'errore o null. */
+  const attachedBytes = () => thumbs.reduce((n, t) => n + t.bytes.length, 0) + files.reduce((n, f) => n + f.bytes.length, 0)
+
+  /** Controlli di numero e dimensione su miniature e allegati attuali; ritorna il messaggio d'errore o null. */
   function imageLimit(size: number): string | null {
-    if (thumbs.length >= MAX_IMAGES) return `al massimo ${MAX_IMAGES} immagini per messaggio`
+    if (thumbs.length + files.length >= MAX_IMAGES) return `al massimo ${MAX_IMAGES} allegati per messaggio`
     if (size > MAX_IMAGE_BYTES) return 'immagine troppo grande (massimo 20 MB)'
-    if (thumbs.reduce((n, t) => n + t.bytes.length, 0) + size > MAX_TOTAL_BYTES) return 'immagini troppo grandi: al massimo 30 MB per messaggio'
+    if (attachedBytes() + size > MAX_TOTAL_BYTES) return 'allegati troppo grandi: al massimo 30 MB per messaggio'
     return null
   }
+
+  function fileLimit(name: string, size: number): string | null {
+    if (thumbs.length + files.length >= MAX_IMAGES) return `al massimo ${MAX_IMAGES} allegati per messaggio`
+    if (size === 0) return `${name} è vuoto`
+    if (size > MAX_FILE_BYTES) return `${name} è troppo grande (massimo 20 MB)`
+    if (attachedBytes() + size > MAX_TOTAL_BYTES) return 'allegati troppo grandi: al massimo 30 MB per messaggio'
+    return null
+  }
+
+  async function addAttachment(file: File) {
+    const name = file.name || 'allegato'
+    const early = fileLimit(name, file.size)
+    if (early) return void (error = early)
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (!alive) return
+    const late = fileLimit(name, bytes.length)
+    if (late) return void (error = late)
+    error = null
+    files = [...files, { name, bytes }]
+  }
+
+  /** Immagini supportate come miniature, tutto il resto come allegato. */
+  const addFile = (file: File) => (imageExt(file.type) ? addImage(file) : addAttachment(file))
+
+  function onpick(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement
+    for (const f of input.files ?? []) void addFile(f)
+    input.value = '' // lo stesso file si può scegliere di nuovo
+  }
+
+  const removeFile = (f: Attachment) => (files = files.filter((x) => x !== f))
+  const sizeLabel = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`)
 
   async function addImage(file: File) {
     const ext = imageExt(file.type)
@@ -121,10 +159,10 @@
   }
 
   function onpaste(ev: ClipboardEvent) {
-    const files = [...(ev.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
-    if (!files.length) return
+    const pasted = [...(ev.clipboardData?.files ?? [])]
+    if (!pasted.length) return
     ev.preventDefault()
-    for (const f of files) void addImage(f)
+    for (const f of pasted) void addFile(f)
   }
 
   const accepts = (ev: DragEvent) => !!ev.dataTransfer && [...ev.dataTransfer.types].some((t) => t === PATH_DRAG_TYPE || t === 'Files')
@@ -140,7 +178,7 @@
     ev.preventDefault()
     const path = ev.dataTransfer?.getData(PATH_DRAG_TYPE)
     if (path) insertAtCursor(mentionFor(path, projectStore.project?.folders ?? []))
-    for (const f of ev.dataTransfer?.files ?? []) void addImage(f)
+    for (const f of ev.dataTransfer?.files ?? []) void addFile(f)
   }
 
   function removeThumb(t: Thumb) {
@@ -149,7 +187,7 @@
   }
 
   // anche mentre Claude lavora: il messaggio va in coda e la CLI lo legge appena può (fra un passo e l'altro o a fine turno)
-  const canSend = $derived(!busy && !untrusted && (text.trim() !== '' || thumbs.length > 0))
+  const canSend = $derived(!busy && !untrusted && (text.trim() !== '' || thumbs.length > 0 || files.length > 0))
 
   async function send() {
     if (!canSend) return
@@ -157,14 +195,17 @@
     error = null
     const sent = text
     const sentThumbs = [...thumbs]
+    const sentFiles = [...files]
     const queued = working
     try {
       for (const t of sentThumbs) t.path ??= await convSaveImage(t.bytes, t.ext)
+      for (const f of sentFiles) f.path ??= await convSaveAttachment(f.bytes, f.name)
       const paths = sentThumbs.map((t) => t.path as string)
-      await convSend(sessionId, sent, paths)
-      chat.addUser(sessionId, sent, paths, queued)
+      await convSend(sessionId, sent, [...paths, ...sentFiles.map((f) => f.path as string)])
+      chat.addUser(sessionId, sent, paths, queued, sentFiles.map((f) => f.name))
       sentThumbs.forEach((t) => URL.revokeObjectURL(t.url))
       thumbs = thumbs.filter((t) => !sentThumbs.includes(t))
+      files = files.filter((f) => !sentFiles.includes(f))
       // quanto scritto nel frattempo non si cancella
       if (text === sent) {
         text = ''
@@ -259,8 +300,24 @@
       {/each}
     </ul>
   {/if}
+  {#if files.length}
+    <ul class="files" aria-label="File allegati">
+      {#each files as f (f)}
+        <li use:tooltip={`${f.name}: Claude ne riceve il contenuto`}>
+          <Icon name="paperclip" size={12} />
+          <span class="fn">{f.name}</span>
+          <span class="fs">{sizeLabel(f.bytes.length)}</span>
+          <button type="button" class="fx" aria-label="Rimuovi {f.name}" use:tooltip={`Rimuovi ${f.name}`} onclick={() => removeFile(f)}><Icon name="x" size={11} /></button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   <div class="box">
+    <button type="button" class="clip" aria-label="Allega file" use:tooltip={"Allega file o immagini (anche trascinandoli o incollandoli qui)"} onclick={() => picker?.click()}>
+      <Icon name="paperclip" size={15} />
+    </button>
+    <input bind:this={picker} type="file" multiple hidden onchange={onpick} data-testid="file-picker" />
     {#if matches.length}
       <ul class="pop" role="listbox" aria-label="Comandi">
         {#each matches as m, i (m)}
@@ -368,4 +425,12 @@
   .warn { color: var(--wait); font-size: 11.5px; margin: 0; }
   @media (prefers-reduced-motion: no-preference) { .chip, .box { transition: border-color var(--dur); } }
   .x { display: inline-flex; align-items: center; justify-content: center; }
+  .clip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -2px 0 -2px -4px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--faint); cursor: pointer; }
+  .clip:hover { color: var(--txt); background: var(--glass); }
+  .files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .files li { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 3px 4px 3px 9px; border-radius: 9px; border: 1px solid var(--edge-soft); background: var(--well); color: var(--dim); font-size: 11.5px; }
+  .fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--txt); }
+  .fs { flex: none; color: var(--faint); font-size: 10.5px; }
+  .fx { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--faint); cursor: pointer; }
+  .fx:hover { color: var(--txt); background: var(--glass); }
 </style>

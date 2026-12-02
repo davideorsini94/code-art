@@ -85,6 +85,13 @@ turno ce ne sono, la conversazione resta `working`. Nel file di sessione il mess
 `{"type":"attachment","attachment":{"type":"queued_command","prompt":…,"commandMode":"prompt","origin":{"kind":"human"}}}`
 (preceduto da righe `queue-operation`), che la storia legge come messaggio dell'utente.
 
+**Allegati.** Il messaggio utente su stdin può essere un elenco di blocchi: `image` (base64), `document` con
+`source.type:"base64"` e `media_type:"application/pdf"` per i PDF, `document` con `source.type:"text"` per i file di
+testo; tutti arrivano a Claude senza strumenti (verificato con la CLI). Le menzioni `@/percorso/assoluto` invece la
+CLI le espande da sola solo se `content` è una stringa: dentro un elenco di blocchi restano testo, e un PDF non si
+espande nemmeno da stringa. Per questo il motore manda ogni allegato come blocco; i file binari diventano un blocco di
+testo col percorso. L'API rifiuta i blocchi di testo vuoti: con soli allegati il blocco di testo si omette.
+
 **Regola per il parser:** qualunque `type` o `subtype` sconosciuto va ignorato senza errore
 (fixture `unknown.jsonl` contiene la riga inventata `{"type":"future-thing"}` subito dopo `init`).
 Tutte le righe, tranne `control_*`, portano `session_id`; quasi tutte un `uuid`.

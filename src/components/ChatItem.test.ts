@@ -122,6 +122,11 @@ describe('ChatItem', () => {
     expect(convSend).not.toHaveBeenCalled()
   })
 
+  it('a user message with files lists their names', () => {
+    render(ChatItem, { row: row({ kind: 'user', id: 'u', text: 'leggi', images: [], files: ['doc.pdf', 'nota.txt'] }), sessionId: 's' })
+    expect(screen.getByText('Allegati: doc.pdf, nota.txt')).toBeTruthy()
+  })
+
   it('a user message with images says how many were attached', () => {
     render(ChatItem, { row: row({ kind: 'user', id: 'u', text: 'guarda', images: ['/tmp/a.png', '/tmp/b.png'] }), sessionId: 's' })
     expect(screen.getByText('2 immagini allegate')).toBeTruthy()

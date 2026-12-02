@@ -69,9 +69,19 @@ pub struct StartOpts {
     pub permission_mode: Option<String>,
 }
 
-/// Cartella temporanea dell'app per le immagini incollate (unica fuori dal progetto accettata da `conv_send`).
+/// Cartella temporanea dell'app per le immagini incollate (fuori dal progetto `conv_send` accetta solo questa e
+/// `attachment_dir`).
 pub fn image_dir() -> PathBuf {
     std::env::temp_dir().join("CodeArt/images")
+}
+
+/// Cartella temporanea dell'app per gli altri allegati (PDF e file qualsiasi), accanto a quella delle immagini.
+pub fn attachment_dir() -> PathBuf {
+    attachments_beside(&image_dir())
+}
+
+fn attachments_beside(image_dir: &Path) -> PathBuf {
+    image_dir.parent().map(|p| p.join("attachments")).unwrap_or_else(|| image_dir.join("attachments"))
 }
 
 /// Alias o id di modello: niente spazi, niente trattino iniziale (non deve sembrare un'opzione).
@@ -335,22 +345,23 @@ impl Engine {
         self.ensure_running(project_id, session_id).map(|_| ())
     }
 
-    pub fn send(&self, project_id: &str, session_id: &str, text: &str, image_paths: &[String]) -> Result<()> {
+    /// `file_paths`: allegati, inviati come blocchi dopo il testo (vedi `load_block`).
+    pub fn send(&self, project_id: &str, session_id: &str, text: &str, file_paths: &[String]) -> Result<()> {
         crate::trust::ensure_project_trusted(&self.0.store, project_id)?;
         self.owned_conv(project_id, session_id)?;
         let project = self.project(project_id)?;
-        if image_paths.len() > IMAGES_MAX_PER_MESSAGE {
-            return Err(format!("al massimo {IMAGES_MAX_PER_MESSAGE} immagini per messaggio"));
+        if file_paths.len() > IMAGES_MAX_PER_MESSAGE {
+            return Err(format!("al massimo {IMAGES_MAX_PER_MESSAGE} allegati per messaggio"));
         }
         let mut total = 0u64;
         let mut images = Vec::new();
-        for p in image_paths {
-            let (img, size) = self.load_image(&project, p)?;
+        for p in file_paths {
+            let (block, size) = self.load_block(&project, p)?;
             total += size;
             if total > IMAGES_MAX_TOTAL_BYTES {
-                return Err(format!("immagini troppo grandi: al massimo {} MB per messaggio", IMAGES_MAX_TOTAL_BYTES / (1024 * 1024)));
+                return Err(format!("allegati troppo grandi: al massimo {} MB per messaggio", IMAGES_MAX_TOTAL_BYTES / (1024 * 1024)));
             }
-            images.push(img);
+            images.push(block);
         }
         if text.trim().is_empty() && images.is_empty() {
             return Err("messaggio vuoto".into());
@@ -358,7 +369,8 @@ impl Engine {
         let content = if images.is_empty() {
             Value::String(text.to_string())
         } else {
-            let mut blocks = vec![json!({"type": "text", "text": text})];
+            // l'API rifiuta i blocchi di testo vuoti: con soli allegati il testo non c'è
+            let mut blocks = if text.trim().is_empty() { vec![] } else { vec![json!({"type": "text", "text": text})] };
             blocks.extend(images);
             Value::Array(blocks)
         };
@@ -973,29 +985,49 @@ impl Engine {
         }
     }
 
-    /// Immagine da allegare: file esistente dentro la cartella immagini dell'app o dentro il progetto.
-    fn load_image(&self, project: &Project, path: &str) -> Result<(Value, u64)> {
-        let real = Path::new(path).canonicalize().map_err(|_| format!("immagine non trovata: {path}"))?;
-        let roots = std::iter::once(self.0.image_dir.clone()).chain(project.folders.iter().map(PathBuf::from));
+    /// Allegato: file esistente dentro le cartelle temporanee dell'app (immagini, allegati) o dentro il progetto.
+    /// Immagini → blocco `image`; PDF → `document` base64; testo UTF-8 → `document` di testo; altri file (binari) → un
+    /// blocco di testo col percorso, così Claude può aprirli con i suoi strumenti. Verificato con la CLI: le menzioni
+    /// `@percorso` invece si espandono solo quando il messaggio è una stringa, non dentro un elenco di blocchi.
+    fn load_block(&self, project: &Project, path: &str) -> Result<(Value, u64)> {
+        let real = Path::new(path).canonicalize().map_err(|_| format!("allegato non trovato: {path}"))?;
+        let app_dirs = [self.0.image_dir.clone(), attachments_beside(&self.0.image_dir)];
+        let roots = app_dirs.into_iter().chain(project.folders.iter().map(PathBuf::from));
         let allowed = roots.filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r));
         if !allowed {
-            return Err(format!("immagine fuori dalle cartelle consentite: {path}"));
+            return Err(format!("allegato fuori dalle cartelle consentite: {path}"));
         }
         let ext = real.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        let media_type = match ext.as_str() {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            _ => return Err(format!("formato immagine non supportato: {path}")),
+        let (kind, media_type) = match ext.as_str() {
+            "png" => ("image", "image/png"),
+            "jpg" | "jpeg" => ("image", "image/jpeg"),
+            "gif" => ("image", "image/gif"),
+            "webp" => ("image", "image/webp"),
+            "pdf" => ("document", "application/pdf"),
+            _ => ("file", ""),
         };
         let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
         if !meta.is_file() || meta.len() > IMAGE_MAX_BYTES {
-            return Err(format!("immagine non valida o troppo grande: {path}"));
+            return Err(format!("allegato non valido o troppo grande: {path}"));
         }
         let bytes = std::fs::read(&real).map_err(|e| e.to_string())?;
+        let title = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if kind == "file" {
+            let block = match String::from_utf8(bytes) {
+                Ok(t) if !t.contains('\0') => json!({"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": t}, "title": title}),
+                _ => json!({"type": "text", "text": format!("File allegato (non è testo): {}", real.display())}),
+            };
+            return Ok((block, meta.len()));
+        }
+        if kind == "document" && !bytes.starts_with(b"%PDF-") {
+            return Err(format!("il file non è un PDF: {path}"));
+        }
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-        Ok((json!({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}), meta.len()))
+        let mut block = json!({"type": kind, "source": {"type": "base64", "media_type": media_type, "data": data}});
+        if kind == "document" {
+            block["title"] = json!(title);
+        }
+        Ok((block, meta.len()))
     }
 }
 
@@ -2080,6 +2112,51 @@ mod tests {
     }
 
     #[test]
+    fn attachments_become_blocks_pdf_text_and_binary_and_a_fake_pdf_is_refused() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        let dir = attachments_beside(&env.images).join("u1");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("finto.pdf");
+        std::fs::write(&fake, b"non sono un pdf").unwrap();
+        let err = env.engine.send("p1", &sid, "leggi", &[fake.to_string_lossy().into_owned()]).unwrap_err();
+        assert!(err.contains("non è un PDF"), "{err}");
+        let pdf = dir.join("doc prova.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4 resto").unwrap();
+        let txt = dir.join("nota è.txt");
+        std::fs::write(&txt, "parola: papavero").unwrap();
+        let bin = dir.join("dati.bin");
+        std::fs::write(&bin, [0u8, 159, 146, 150]).unwrap();
+        let paths: Vec<String> = [&pdf, &txt, &bin].iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        env.engine.send("p1", &sid, "leggi", &paths).unwrap();
+        wait_until("riga utente sullo stdin", || stdin_lines(&env, &sid).iter().any(|l| l["type"] == "user"));
+        let user = stdin_lines(&env, &sid).into_iter().find(|l| l["type"] == "user").unwrap();
+        let c = &user["message"]["content"];
+        assert_eq!(c[0], json!({"type": "text", "text": "leggi"}));
+        assert_eq!((c[1]["type"].as_str(), c[1]["title"].as_str()), (Some("document"), Some("doc prova.pdf")));
+        assert_eq!(c[1]["source"]["media_type"], "application/pdf");
+        assert_eq!(c[2], json!({"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "parola: papavero"}, "title": "nota è.txt"}));
+        assert_eq!(c[3]["type"], "text");
+        assert!(c[3]["text"].as_str().unwrap().ends_with("dati.bin"), "{}", c[3]);
+    }
+
+    #[test]
+    fn a_message_with_only_attachments_has_no_empty_text_block() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        let img = env.images.join("a.png");
+        std::fs::write(&img, [0x89, b'P', b'N', b'G']).unwrap();
+        env.engine.send("p1", &sid, "  ", &[img.to_string_lossy().into_owned()]).unwrap();
+        wait_until("riga utente sullo stdin", || stdin_lines(&env, &sid).iter().any(|l| l["type"] == "user"));
+        let user = stdin_lines(&env, &sid).into_iter().find(|l| l["type"] == "user").unwrap();
+        let c = user["message"]["content"].as_array().unwrap().clone();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0]["type"], "image");
+    }
+
+    #[test]
     fn images_are_bounded_per_message() {
         let env = setup(&[]);
         let sid = env.engine.start("p1", StartOpts::default()).unwrap();
@@ -2091,7 +2168,7 @@ mod tests {
             })
             .collect();
         let err = env.engine.send("p1", &sid, "x", &paths).unwrap_err();
-        assert!(err.contains("10 immagini"), "{err}");
+        assert!(err.contains("10 allegati"), "{err}");
         let big: Vec<String> = (0..2)
             .map(|i| {
                 let p = env.images.join(format!("big{i}.png"));

@@ -9,7 +9,8 @@
    *  chiude il turno e ne apre subito uno nuovo con i messaggi in coda, tutti e nell'ordine in cui li hai scritti. */
   let { items, onSendNow }: { items: ChatItem[]; onSendNow?: () => Promise<void> } = $props()
   const queued = $derived(queuedMessages(items))
-  const label = (m: (typeof queued)[number]) => m.text.trim() || (m.images.length ? `${m.images.length} immagini` : 'Messaggio')
+  const label = (m: (typeof queued)[number]) =>
+    m.text.trim() || (m.images.length ? `${m.images.length} immagini` : m.files?.length ? m.files.join(', ') : 'Messaggio')
   const TIP = 'In coda: Claude lo leggerà appena possibile, fra un passo e l’altro o a fine turno'
   const NOW_TIP = 'Interrompe il passo in corso: Claude riparte subito leggendo i messaggi in coda'
 

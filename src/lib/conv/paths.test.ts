@@ -18,4 +18,5 @@ describe('paths', () => {
     expect(imageExt('image/jpeg')).toBe('jpg')
     expect(imageExt('image/svg+xml')).toBeNull()
   })
+
 })

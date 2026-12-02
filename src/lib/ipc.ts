@@ -61,8 +61,9 @@ export const convHistory = (sessionId: string) => invoke<ChatItem[]>('conv_histo
 import type { ClaudeCheck, ClaudeEvent, ConvDeleteOutcome, ConvStartOpts } from './types'
 export const claudeCheck = () => invoke<ClaudeCheck>('claude_check')
 export const convStart = (projectId: string, opts: ConvStartOpts = {}) => invoke<string>('conv_start', { projectId, opts })
-export const convSend = (sessionId: string, text: string, imagePaths: string[] = []) =>
-  invoke<void>('conv_send', { sessionId, text, imagePaths })
+/** `filePaths`: allegati (immagini, PDF, testo, altri file), che il motore trasforma in blocchi del messaggio. */
+export const convSend = (sessionId: string, text: string, filePaths: string[] = []) =>
+  invoke<void>('conv_send', { sessionId, text, filePaths })
 /** `choice`: permesso `allow`/`deny`; piano `approve`/`reject`; domanda = etichetta scelta o testo libero. */
 export const convAnswer = (sessionId: string, requestId: string, choice: string) =>
   invoke<void>('conv_answer', { sessionId, requestId, choice })
@@ -82,6 +83,10 @@ export const convUnlockTitle = (sessionId: string) => invoke<void>('conv_unlock_
 /** Salva un'immagine incollata/trascinata nella cartella temporanea dell'app (validata dal motore); ritorna il percorso per `convSend`.
  *  I byte viaggiano come corpo binario, l'estensione nell'header `ext`. */
 export const convSaveImage = (bytes: Uint8Array, ext: string) => invoke<string>('conv_save_image', bytes, { headers: { ext } })
+/** Salva un allegato (PDF o file qualsiasi) nella cartella temporanea dell'app; ritorna il percorso. Il nome viaggia
+ *  percent-encoded nell'header `name` (gli header accettano solo ASCII). */
+export const convSaveAttachment = (bytes: Uint8Array, name: string) =>
+  invoke<string>('conv_save_attachment', bytes, { headers: { name: encodeURIComponent(name) } })
 
 // ---- ricerca unica ----
 /** Tutti i file del progetto della finestra (percorsi relativi; con il nome della cartella davanti se le cartelle sono più d'una). */

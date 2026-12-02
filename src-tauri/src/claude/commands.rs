@@ -37,8 +37,8 @@ pub async fn conv_start(app: AppHandle, window: WebviewWindow, project_id: Strin
 }
 
 #[tauri::command]
-pub async fn conv_send(app: AppHandle, window: WebviewWindow, session_id: String, text: String, image_paths: Vec<String>) -> Result<()> {
-    with_engine(app, window, move |e, pid| e.send(pid, &session_id, &text, &image_paths)).await
+pub async fn conv_send(app: AppHandle, window: WebviewWindow, session_id: String, text: String, file_paths: Vec<String>) -> Result<()> {
+    with_engine(app, window, move |e, pid| e.send(pid, &session_id, &text, &file_paths)).await
 }
 
 #[tauri::command]
@@ -169,9 +169,134 @@ pub async fn conv_save_image(window: WebviewWindow, request: tauri::ipc::Request
     tauri::async_runtime::spawn_blocking(move || save_image_in(&super::engine::image_dir(), &bytes, &ext)).await.map_err(|e| e.to_string())?
 }
 
+/// Nome di file sicuro per un allegato: solo l'ultima parte, senza caratteri di controllo né punti iniziali, al più
+/// 120 caratteri; «allegato» se non resta nulla.
+fn attachment_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = base.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim().trim_start_matches('.').trim();
+    let short: String = clean.chars().take(120).collect();
+    if short.is_empty() { "allegato".into() } else { short }
+}
+
+/// Decodifica `%XX` (il nome arriva in un header HTTP, che accetta solo ASCII).
+fn percent_decode(s: &str) -> Result<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3).ok_or("nome del file non valido")?;
+            out.push(u8::from_str_radix(hex, 16).map_err(|_| "nome del file non valido")?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "nome del file non valido".into())
+}
+
+/// Scrive un allegato in `dir/<uuid>/<nome>` (cartelle 0700, file 0600) e ritorna il percorso. Un `.pdf` deve
+/// cominciare davvero come un PDF. Cancella (best effort) gli allegati più vecchi di 24 ore.
+fn save_attachment_in(dir: &std::path::Path, bytes: &[u8], raw_name: &str) -> Result<String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    if bytes.is_empty() || bytes.len() as u64 > super::engine::IMAGE_MAX_BYTES {
+        return Err(format!("file vuoto o troppo grande (al massimo {} MB)", super::engine::IMAGE_MAX_BYTES / (1024 * 1024)));
+    }
+    let name = attachment_name(raw_name);
+    if name.to_ascii_lowercase().ends_with(".pdf") && !bytes.starts_with(b"%PDF-") {
+        return Err("il file non è un PDF valido".into());
+    }
+    let mk = |d: &std::path::Path| -> Result<()> {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d).map_err(|e| e.to_string())?;
+        let _ = std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700));
+        Ok(())
+    };
+    mk(dir)?;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        let limit = std::time::Duration::from_secs(24 * 3600);
+        for e in rd.flatten() {
+            let old = e.metadata().ok().filter(|m| m.is_dir()).and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > limit);
+            if old {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+    let sub = dir.join(uuid::Uuid::new_v4().to_string());
+    mk(&sub)?;
+    let path = sub.join(&name);
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut f, bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Salva un allegato (PDF o file qualsiasi) incollato, trascinato o scelto; ritorna il percorso da passare a
+/// `conv_send`. Byte nel corpo binario, nome (percent-encoded) nell'header `name`.
+#[tauri::command]
+pub async fn conv_save_attachment(window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<String> {
+    window_project_id(&window)?; // solo le finestre di progetto
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("corpo della richiesta non binario".into());
+    };
+    if bytes.len() as u64 > super::engine::IMAGE_MAX_BYTES {
+        return Err("file troppo grande".into());
+    }
+    let bytes = bytes.clone();
+    let name = percent_decode(request.headers().get("name").and_then(|v| v.to_str().ok()).unwrap_or_default())?;
+    tauri::async_runtime::spawn_blocking(move || save_attachment_in(&super::engine::attachment_dir(), &bytes, &name)).await.map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attachment_names_are_made_safe() {
+        assert_eq!(attachment_name("../../etc/passwd"), "passwd");
+        assert_eq!(attachment_name("..\\x\\nota.txt"), "nota.txt");
+        assert_eq!(attachment_name(".env"), "env");
+        assert_eq!(attachment_name("  "), "allegato");
+        assert_eq!(attachment_name("a\u{0}b\nc.txt"), "abc.txt");
+        assert_eq!(attachment_name(&"x".repeat(300)).chars().count(), 120);
+        assert_eq!(attachment_name("relazione finale è.pdf"), "relazione finale è.pdf");
+    }
+
+    #[test]
+    fn percent_decoding_handles_utf8_and_rejects_garbage() {
+        assert_eq!(percent_decode("relazione%20finale%20%C3%A8.pdf").unwrap(), "relazione finale è.pdf");
+        assert_eq!(percent_decode("plain.txt").unwrap(), "plain.txt");
+        assert!(percent_decode("%zz").is_err() && percent_decode("%4").is_err() && percent_decode("%FF").is_err());
+    }
+
+    #[test]
+    fn attachments_are_saved_privately_under_their_name_and_pdfs_are_checked() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("attachments");
+        let p = save_attachment_in(&dir, b"ciao", "../nota due.txt").unwrap();
+        assert!(p.starts_with(dir.to_str().unwrap()) && p.ends_with("/nota due.txt"), "{p}");
+        assert_eq!(std::fs::read(&p).unwrap(), b"ciao");
+        let sub = std::path::Path::new(&p).parent().unwrap();
+        assert_eq!(std::fs::metadata(sub).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_ne!(p, save_attachment_in(&dir, b"ciao", "nota due.txt").unwrap());
+        assert!(save_attachment_in(&dir, b"finto", "doc.PDF").is_err());
+        assert!(save_attachment_in(&dir, b"%PDF-1.4", "doc.pdf").is_ok());
+        assert!(save_attachment_in(&dir, b"", "vuoto.txt").is_err());
+    }
+
+    #[test]
+    fn old_attachment_folders_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("vecchia");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("a.txt"), b"x").unwrap();
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+        std::fs::File::open(&old).unwrap().set_modified(t).unwrap();
+        save_attachment_in(tmp.path(), b"y", "b.txt").unwrap();
+        assert!(!old.exists());
+    }
 
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
 

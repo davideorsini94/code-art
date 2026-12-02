@@ -43,6 +43,7 @@
     return () => clearTimeout(timer)
   })
   const imagesNote = $derived(item.kind === 'user' && item.images.length ? (item.images.length === 1 ? '1 immagine allegata' : `${item.images.length} immagini allegate`) : null)
+  const filesNote = $derived(item.kind === 'user' && item.files?.length ? `Allegati: ${item.files.join(', ')}` : null)
 
   const action = $derived(item.kind === 'tool' ? diffAction(item.name, item.input, item.filePath) : null)
   const steps = $derived(row.children.filter((c) => c.kind === 'tool').length)
@@ -77,7 +78,7 @@
 </script>
 
 {#if item.kind === 'user'}
-  <div class="msg me"><span class="txt">{item.text}</span>{#if imagesNote}<span class="imgs">{imagesNote}</span>{/if}</div>
+  <div class="msg me"><span class="txt">{item.text}</span>{#if imagesNote}<span class="imgs">{imagesNote}</span>{/if}{#if filesNote}<span class="imgs">{filesNote}</span>{/if}</div>
 {:else if item.kind === 'assistant'}
   <div class="msg ai md" use:links>{@html renderMarkdown(shown)}</div>
 {:else if item.kind === 'tool' && isSubagent(item.name)}

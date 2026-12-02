@@ -21,6 +21,8 @@ export function imageExt(mime: string): string | null {
   return ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<string, string>)[mime] ?? null
 }
 
+/** Al massimo 10 allegati per messaggio, immagini comprese. */
 export const MAX_IMAGES = 10
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 export const MAX_TOTAL_BYTES = 30 * 1024 * 1024
+export const MAX_FILE_BYTES = 20 * 1024 * 1024

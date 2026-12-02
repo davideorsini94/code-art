@@ -29,7 +29,7 @@ export type FsChanged = { paths: string[] }
 export type ChatItem =
   // `awaiting`/`queued` solo per i messaggi inviati da qui: in attesa dell'eco della CLI e, se inviati mentre Claude
   // lavorava, ancora in coda (mostrati sopra il compositore finché la CLI non li prende)
-  | { kind: 'user'; id: string; text: string; images: string[]; awaiting?: boolean; queued?: boolean }
+  | { kind: 'user'; id: string; text: string; images: string[]; files?: string[]; awaiting?: boolean; queued?: boolean }
   | { kind: 'assistant'; id: string; text: string }
   | { kind: 'thinking'; id: string; text: string }
   | { kind: 'tool'; id: string; name: string; input: unknown; result: string | null; ok: boolean | null; parentId: string | null; filePath: string | null }
