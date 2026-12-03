@@ -3,7 +3,7 @@
 use super::{ChatItem, Conversation};
 use crate::store::{Project, Result, Store};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -458,9 +458,82 @@ fn tool_result_text(content: &Value) -> String {
 }
 
 /// Ricostruisce la chat in ordine di file (§11.5). Tipi sconosciuti → nessun elemento. Sidechain escluse.
-/// Restituisce al massimo gli ultimi `HISTORY_MAX_ITEMS` elementi.
+/// Un messaggio riscritto (ripresa con `--resume-session-at`) lascia nel file il ramo vecchio: si mostra solo
+/// quello nuovo (vedi `abandoned_branches`). Restituisce al massimo gli ultimi `HISTORY_MAX_ITEMS` elementi.
 pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
+    let (items, links) = read_items(file, &HashSet::new())?;
+    let skip = abandoned_branches(&links);
+    // seconda lettura solo per le conversazioni con messaggi riscritti
+    let mut items = if skip.is_empty() { items } else { read_items(file, &skip)?.0 };
+    if items.len() > HISTORY_MAX_ITEMS {
+        items.drain(..items.len() - HISTORY_MAX_ITEMS);
+    }
+    Ok(items)
+}
+
+/// Una riga della catena principale: i suoi genitori (`parentUuid` e, dopo una compattazione,
+/// `logicalParentUuid`) e se è un messaggio scritto dall'utente.
+struct Link {
+    uuid: String,
+    parents: [Option<String>; 2],
+    prompt: bool,
+}
+
+/// Righe dei rami abbandonati: dove un punto della catena ha più messaggi dell'utente come figli (un messaggio
+/// riscritto riparte dallo stesso punto), vale l'ultimo scritto nel file, come per la CLI alla ripresa; i
+/// precedenti si tolgono con tutto ciò che discende da loro.
+fn abandoned_branches(links: &[Link]) -> HashSet<String> {
+    let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, l) in links.iter().enumerate() {
+        for p in l.parents.iter().flatten() {
+            children.entry(p.as_str()).or_default().push(i);
+        }
+    }
+    let mut stack: Vec<usize> = Vec::new();
+    for kids in children.values() {
+        let prompts: Vec<usize> = kids.iter().copied().filter(|&i| links[i].prompt).collect();
+        if let Some((_last, older)) = prompts.split_last() {
+            stack.extend(older);
+        }
+    }
+    let mut out = HashSet::new();
+    while let Some(i) = stack.pop() {
+        if !out.insert(links[i].uuid.clone()) {
+            continue;
+        }
+        if let Some(kids) = children.get(links[i].uuid.as_str()) {
+            stack.extend(kids);
+        }
+    }
+    out
+}
+
+/// Punto da cui riprendere per riscrivere il messaggio dell'utente `uuid`: il suo genitore (`Ok(None)` se è il
+/// primo della conversazione). Errore se `uuid` non è un messaggio scritto dall'utente.
+pub fn prompt_parent(file: &Path, uuid: &str) -> Result<Option<String>> {
+    let mut found: Option<Option<String>> = None;
+    for_each_line_until(open_reader(file).map_err(err)?, ITEMS_LINE_CAP, |line, truncated, _| {
+        use std::ops::ControlFlow::{Break, Continue};
+        if truncated {
+            return Continue(());
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(line) else { return Continue(()) };
+        if v["uuid"] != uuid {
+            return Continue(());
+        }
+        if human_prompt(&v).is_some() {
+            found = Some(v["parentUuid"].as_str().filter(|p| !p.is_empty()).map(String::from));
+        }
+        Break(())
+    })
+    .map_err(err)?;
+    found.ok_or_else(|| "questo messaggio non si può modificare".into())
+}
+
+/// Elementi della chat in ordine di file, saltando le righe di `skip`, e le righe della catena principale.
+fn read_items(file: &Path, skip: &HashSet<String>) -> Result<(Vec<ChatItem>, Vec<Link>)> {
     let mut items: Vec<ChatItem> = Vec::new();
+    let mut links: Vec<Link> = Vec::new();
     let mut tool_index: HashMap<String, usize> = HashMap::new();
     for_each_line(open_reader(file).map_err(err)?, ITEMS_LINE_CAP, |line, truncated, _terminated| {
         if truncated {
@@ -471,6 +544,13 @@ pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
             return;
         }
         let uuid = v["uuid"].as_str().unwrap_or("").to_string();
+        if !uuid.is_empty() {
+            if skip.contains(&uuid) {
+                return;
+            }
+            let parent = |k: &str| v[k].as_str().filter(|p| !p.is_empty()).map(String::from);
+            links.push(Link { uuid: uuid.clone(), parents: [parent("parentUuid"), parent("logicalParentUuid")], prompt: human_prompt(&v).is_some() });
+        }
         match v["type"].as_str() {
             Some("user") => push_user(&v, &uuid, &mut items, &mut tool_index),
             Some("assistant") => {
@@ -528,10 +608,7 @@ pub fn read_session_items(file: &Path) -> Result<Vec<ChatItem>> {
         }
     })
     .map_err(err)?;
-    if items.len() > HISTORY_MAX_ITEMS {
-        items.drain(..items.len() - HISTORY_MAX_ITEMS);
-    }
-    Ok(items)
+    Ok((items, links))
 }
 
 /// Testo di un allegato `queued_command` scritto dall'utente (`commandMode` `prompt`, origine umana o assente);
@@ -881,7 +958,6 @@ pub fn search_in(root: &Path, store: &Store, project: &Project, query: &str, bud
 // ---------- watcher ----------
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use std::collections::HashSet;
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use super::engine::Engine;
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -1245,6 +1321,47 @@ mod tests {
         assert_eq!(m.turn_count, i + 1); // i prompt normali + la riga gigante troncata ma contata
         assert_eq!(m.cwd, "/Users/dev/proj");
         assert!(peak < 8 * 1024 * 1024, "picco {peak} byte");
+    }
+
+    #[test]
+    fn a_rewritten_message_hides_the_abandoned_branch() {
+        use serde_json::json;
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("s.jsonl");
+        let line = |t: &str, uuid: &str, parent: Option<&str>, content: Value| {
+            json!({"type": t, "uuid": uuid, "parentUuid": parent, "isSidechain": false, "message": {"role": t, "content": content}}).to_string()
+        };
+        let text = |t: &str| json!([{"type": "text", "text": t}]);
+        let tool = json!([{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/Users/dev/p/a.txt"}}]);
+        let result = json!([{"type": "tool_result", "tool_use_id": "t1", "content": "x"}]);
+        let lines = [
+            line("user", "u1", None, json!("uno")),
+            line("assistant", "a1", Some("u1"), text("risposta uno")),
+            // ramo vecchio: messaggio, strumento, compattazione e un messaggio successivo
+            line("user", "u2", Some("a1"), json!("due")),
+            line("assistant", "a2", Some("u2"), tool),
+            line("user", "r2", Some("a2"), result),
+            json!({"type": "system", "subtype": "compact_boundary", "uuid": "c2", "parentUuid": null, "logicalParentUuid": "r2", "isSidechain": false, "content": "Conversation compacted"}).to_string(),
+            line("user", "u3", Some("c2"), json!("tre")),
+            // ramo nuovo: riparte da a1
+            line("user", "u2b", Some("a1"), json!("due, riscritto")),
+            line("assistant", "a2b", Some("u2b"), text("risposta nuova")),
+        ];
+        std::fs::write(&f, lines.join("\n") + "\n").unwrap();
+        let texts: Vec<String> = read_session_items(&f)
+            .unwrap()
+            .into_iter()
+            .map(|i| match i {
+                ChatItem::User { text, .. } | ChatItem::Assistant { text, .. } => text,
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(texts, ["uno", "risposta uno", "due, riscritto", "risposta nuova"]);
+        assert_eq!(prompt_parent(&f, "u2b").unwrap().as_deref(), Some("a1"));
+        assert_eq!(prompt_parent(&f, "u1").unwrap(), None);
+        for bad in ["a1", "r2", "c2", "manca"] {
+            assert_eq!(prompt_parent(&f, bad).unwrap_err(), "questo messaggio non si può modificare", "{bad}");
+        }
     }
 
     #[test]

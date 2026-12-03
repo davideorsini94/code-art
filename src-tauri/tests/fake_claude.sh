@@ -11,6 +11,7 @@
 #   FAKE_CLAUDE_EXIT_AT_START  al primo avvio della sessione esce subito con questo codice
 #   FAKE_CLAUDE_HANG        dopo un messaggio utente resta bloccato (sleep 30 in background + wait), ignora stdin
 #   FAKE_CLAUDE_NO_STDIN    non legge mai stdin: resta fermo (sleep 30 in background + wait)
+#   FAKE_CLAUDE_REWIND_FAIL con --rewind-files: messaggio d'errore da stampare (uscita 1)
 #
 # Ogni avvio aggiunge una riga a <sessione>.spawns; prima di un'uscita volontaria scrive <sessione>.exited;
 # FAKE_CLAUDE_HANG e FAKE_CLAUDE_NO_STDIN scrivono il pid del processo in background in <sessione>.hang.
@@ -26,6 +27,21 @@ for a in "$@"; do
   prev="$a"
 done
 [ -n "$sid" ] || sid="senza-sessione"
+
+# `--rewind-files <messaggio>`: scrive gli argomenti in <sessione>.rewind ed esce (con FAKE_CLAUDE_REWIND_FAIL
+# stampa l'errore come la CLI ed esce con 1)
+case " $* " in
+  *" --rewind-files "*)
+    : > "$out/$sid.rewind"
+    for a in "$@"; do printf '%s\n' "$a" >> "$out/$sid.rewind"; done
+    if [ -n "$FAKE_CLAUDE_REWIND_FAIL" ]; then
+      echo "Error: $FAKE_CLAUDE_REWIND_FAIL" >&2
+      exit 1
+    fi
+    echo "Files rewound"
+    exit 0
+    ;;
+esac
 
 : > "$out/$sid.args"
 for a in "$@"; do printf '%s\n' "$a" >> "$out/$sid.args"; done

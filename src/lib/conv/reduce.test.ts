@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerAsk, appendUser, buildRows, initialState, queuedMessages, reconcile, reduce, reduceAll } from './reduce'
+import { answerAsk, appendUser, buildRows, initialState, queuedMessages, reconcile, reduce, reduceAll, rewindTo } from './reduce'
 import type { ChatItem, ClaudeEvent } from '../types'
 
 const run = (evs: ClaudeEvent[], history: ChatItem[] = []) => reduceAll(initialState(history), evs)
@@ -235,6 +235,24 @@ describe('agents (task events)', () => {
   it('reconcile keeps the live agents', () => {
     const live = reduce(initialState([]), started('bg', { background: true }))
     expect(reconcile(live, []).tasks.map((t) => t.id)).toEqual(['bg'])
+  })
+})
+
+describe('rewindTo (messaggio riscritto)', () => {
+  it('drops the message and everything after it, then waits for the echo of the new text', () => {
+    const history: ChatItem[] = [
+      { kind: 'user', id: 'u1', text: 'uno', images: [] },
+      { kind: 'assistant', id: 'a1', text: 'risposta uno' },
+      { kind: 'user', id: 'u2', text: 'due', images: [] },
+      { kind: 'assistant', id: 'a2', text: 'risposta due' },
+    ]
+    const s = { ...initialState(history), tasks: [{ id: 'x' } as never] }
+    const r = rewindTo(s, 'u2', 'local:9', 'due, riscritto')
+    expect(r.items.map((i) => i.id)).toEqual(['u1', 'a1', 'local:9'])
+    expect(r.items[2]).toEqual({ kind: 'user', id: 'local:9', text: 'due, riscritto', images: [], awaiting: true })
+    expect(r.tasks).toEqual([])
+    expect(s.items).toHaveLength(4) // puro
+    expect(rewindTo(s, 'a1', 'local:9', 'x')).toBe(s) // solo messaggi dell'utente
   })
 })
 

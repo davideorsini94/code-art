@@ -41,6 +41,19 @@ pub async fn conv_send(app: AppHandle, window: WebviewWindow, session_id: String
     with_engine(app, window, move |e, pid| e.send(pid, &session_id, &text, &file_paths)).await
 }
 
+/// Riscrive un messaggio già inviato (vedi `Engine::edit`); `Some(id)` se la conversazione è ripartita in una nuova.
+#[tauri::command]
+pub async fn conv_edit(
+    app: AppHandle,
+    window: WebviewWindow,
+    session_id: String,
+    message_id: String,
+    text: String,
+    restore_files: bool,
+) -> Result<Option<String>> {
+    with_engine(app, window, move |e, pid| e.edit(pid, &session_id, &message_id, &text, restore_files)).await
+}
+
 #[tauri::command]
 pub async fn conv_answer(app: AppHandle, window: WebviewWindow, session_id: String, request_id: String, choice: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.answer(pid, &session_id, &request_id, &choice)).await

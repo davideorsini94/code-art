@@ -192,6 +192,15 @@ export function appendUser(state: ChatState, id: string, text: string, images: s
   return d
 }
 
+/** Messaggio riscritto: la chat riparte dal punto prima del messaggio `id` (ciò che seguiva sparisce) con il testo
+ *  nuovo, in attesa dell'eco della CLI. Gli agenti del turno vecchio non contano più. Id inesistente: niente cambia. */
+export function rewindTo(state: ChatState, id: string, newId: string, text: string): ChatState {
+  const i = state.items.findIndex((x) => x.kind === 'user' && x.id === id)
+  if (i < 0) return state
+  const items: ChatItem[] = [...state.items.slice(0, i), { kind: 'user', id: newId, text, images: [], awaiting: true }]
+  return { ...state, items, tasks: [] }
+}
+
 /** Messaggi inviati mentre Claude lavorava e non ancora presi dalla CLI. */
 export const queuedMessages = (items: ChatItem[]) => items.filter((i): i is Extract<ChatItem, { kind: 'user' }> => i.kind === 'user' && !!i.queued)
 

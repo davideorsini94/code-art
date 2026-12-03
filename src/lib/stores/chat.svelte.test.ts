@@ -10,6 +10,7 @@ vi.mock('../events', () => ({
 }))
 const convHistory = vi.fn<(id: string) => Promise<ChatItem[]>>()
 const convPending = vi.fn<(id: string) => Promise<ClaudeEvent[]>>()
+const convEdit = vi.fn<(...a: unknown[]) => Promise<string | null>>()
 vi.mock('../ipc', () => ({
   convHistory: (id: string) => convHistory(id),
   convPending: (id: string) => convPending(id),
@@ -21,6 +22,7 @@ vi.mock('../ipc', () => ({
   convUnlockTitle: vi.fn(),
   convArchive: vi.fn(),
   convDelete: vi.fn(),
+  convEdit: (...a: unknown[]) => convEdit(...a),
 }))
 
 import { chat } from './chat.svelte'
@@ -121,5 +123,46 @@ describe('chat store: events while no pane is mounted', () => {
     convPending.mockResolvedValueOnce([ask('r3')])
     await chat.refresh('s2')
     expect(chat.states.s2.items.some((i) => i.kind === 'ask' && i.requestId === 'r3')).toBe(true)
+  })
+})
+
+describe('chat store: edit', () => {
+  const history: ChatItem[] = [
+    { kind: 'user', id: 'u1', text: 'uno', images: [] },
+    { kind: 'assistant', id: 'a1', text: 'risposta uno' },
+    { kind: 'user', id: 'u2', text: 'due', images: [] },
+    { kind: 'assistant', id: 'a2', text: 'risposta due' },
+  ]
+
+  it('rewrites a message in place: the chat restarts from there with the new text waiting', async () => {
+    conversations.all = [conv({ sessionId: 's', turnCount: 2 })]
+    convHistory.mockResolvedValueOnce(history)
+    await chat.open('s')
+    convEdit.mockResolvedValueOnce(null)
+    await chat.edit('s', 'u2', 'due, riscritto', true)
+    expect(convEdit).toHaveBeenCalledWith('s', 'u2', 'due, riscritto', true)
+    expect(chat.states.s.items.map((i) => (i.kind === 'user' || i.kind === 'assistant' ? i.text : i.kind))).toEqual(['uno', 'risposta uno', 'due, riscritto'])
+  })
+
+  it('the first message restarts in a new conversation, which opens in place of the old one', async () => {
+    conversations.all = [conv({ sessionId: 's', turnCount: 2 })]
+    convHistory.mockResolvedValueOnce(history)
+    await chat.open('s')
+    conversations.tabs = ['s']
+    conversations.activeId = 's'
+    convEdit.mockResolvedValueOnce('nuova')
+    await chat.edit('s', 'u1', 'uno, riscritto', false)
+    expect(chat.states.nuova.items).toEqual([expect.objectContaining({ kind: 'user', text: 'uno, riscritto', awaiting: true })])
+    expect(conversations.activeId).toBe('nuova')
+    expect(conversations.tabs).not.toContain('s')
+  })
+
+  it('an error leaves the chat as it was', async () => {
+    conversations.all = [conv({ sessionId: 's', turnCount: 2 })]
+    convHistory.mockResolvedValueOnce(history)
+    await chat.open('s')
+    convEdit.mockRejectedValueOnce('Claude sta lavorando')
+    await expect(chat.edit('s', 'u2', 'x', false)).rejects.toBe('Claude sta lavorando')
+    expect(chat.states.s.items).toEqual(history)
   })
 })

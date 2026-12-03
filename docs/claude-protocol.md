@@ -92,6 +92,19 @@ CLI le espande da sola solo se `content` è una stringa: dentro un elenco di blo
 espande nemmeno da stringa. Per questo il motore manda ogni allegato come blocco; i file binari diventano un blocco di
 testo col percorso. L'API rifiuta i blocchi di testo vuoti: con soli allegati il blocco di testo si omette.
 
+**Messaggio riscritto (come il «rewind» di Claude Code).** Opzioni nascoste della CLI, solo con `-p`:
+`--resume <sessione> --resume-session-at <uuid>` carica la conversazione solo fino a quella riga della catena; il
+messaggio scritto dopo ha `parentUuid` = quella riga, e il ramo vecchio resta nel file. Una ripresa successiva senza
+l'opzione continua dall'ultimo ramo scritto. Per riscrivere il messaggio `M` il motore ferma il processo, lo riavvia con
+`--resume-session-at <parentUuid di M>` (una volta sola) e manda il testo nuovo. Il primo messaggio ha `parentUuid`
+nullo e non c'è un punto prima di sé (`--session-id` su una sessione esistente è rifiutato): la conversazione riparte
+in una nuova con le stesse impostazioni e la vecchia va in archivio. La storia mostra solo il ramo attivo: dove un
+punto della catena ha più messaggi dell'utente come figli vale l'ultimo nel file. I file: `--resume <sessione>
+--rewind-files <uuid di M>` li riporta a com'erano prima di `M` ed esce (`uuid` dev'essere un messaggio dell'utente del
+ramo attivo, quindi prima della ripresa con `--resume-session-at`); la CLI salva lo stato dei file a ogni messaggio
+(righe `file-history-snapshot`) solo con `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=true`, che il motore imposta a
+ogni avvio. Esiste anche la `control_request` `rewind_files` (`user_message_id`, `dry_run`), non usata.
+
 **Regola per il parser:** qualunque `type` o `subtype` sconosciuto va ignorato senza errore
 (fixture `unknown.jsonl` contiene la riga inventata `{"type":"future-thing"}` subito dopo `init`).
 Tutte le righe, tranne `control_*`, portano `session_id`; quasi tutte un `uuid`.

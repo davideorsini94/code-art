@@ -1,8 +1,8 @@
 import type { UnlistenFn } from '@tauri-apps/api/event'
-import { convAnswer, convHistory, convPending } from '../ipc'
+import { convAnswer, convEdit, convHistory, convPending } from '../ipc'
 import { listenProject } from '../events'
 import { errorText } from '../errors'
-import { answerAsk, appendUser, initialState, reconcile, reduceAll, type ChatState } from '../conv/reduce'
+import { answerAsk, appendUser, initialState, reconcile, reduceAll, rewindTo, type ChatState } from '../conv/reduce'
 import { conversations } from './conversations.svelte'
 import { usage } from './usage.svelte'
 import type { ClaudeEvent, ConvEventPayload } from '../types'
@@ -208,6 +208,24 @@ class ChatStore {
   addUser(sessionId: string, text: string, images: string[] = [], queued = false, files: string[] = []) {
     this.flush()
     this.update(sessionId, (s) => appendUser(s, `local:${crypto.randomUUID()}`, text, images, queued, files))
+  }
+
+  /** Riscrive il messaggio `id` (uuid dal file di sessione) e riparte da lì. Se la conversazione riparte da capo in
+   *  una nuova (primo messaggio), apre quella al posto della vecchia, che il core ha archiviato. Rilancia l'errore. */
+  async edit(sessionId: string, id: string, text: string, restoreFiles: boolean): Promise<void> {
+    const newId = await convEdit(sessionId, id, text, restoreFiles)
+    this.flush()
+    if (newId) {
+      // la conversazione nuova parte vuota con il messaggio in attesa (gli eventi del turno si applicano sopra;
+      // a fine turno la storia del file la sostituisce)
+      this.order = [newId, ...this.order.filter((s) => s !== newId)]
+      this.evict()
+      this.states = { ...this.states, [newId]: appendUser(initialState([]), `local:${crypto.randomUUID()}`, text, []) }
+      await conversations.select(newId)
+      conversations.close(sessionId)
+      return
+    }
+    this.update(sessionId, (s) => rewindTo(s, id, `local:${crypto.randomUUID()}`, text))
   }
 }
 

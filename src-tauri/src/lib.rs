@@ -151,6 +151,7 @@ pub fn run() {
             claude::commands::claude_check,
             claude::commands::conv_start,
             claude::commands::conv_send,
+            claude::commands::conv_edit,
             claude::commands::conv_answer,
             claude::commands::conv_interrupt,
             claude::commands::conv_set_model,

@@ -69,6 +69,11 @@ pub struct StartOpts {
     pub permission_mode: Option<String>,
 }
 
+/// Abilita i checkpoint dei file della CLI in modalità `-p` (senza, `--rewind-files` non ha nulla da ripristinare).
+const CHECKPOINT_ENV: &str = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
+/// Tempo massimo per `claude --rewind-files`.
+const REWIND_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Cartella temporanea dell'app per le immagini incollate (fuori dal progetto `conv_send` accetta solo questa e
 /// `attachment_dir`).
 pub fn image_dir() -> PathBuf {
@@ -177,6 +182,9 @@ struct Inner {
     /// Sessioni in eliminazione (dopo la conferma): `send`/`resume` le rifiutano, così nessun processo può
     /// ricreare il file mentre lo si sposta nel Cestino.
     deleting: Mutex<HashSet<String>>,
+    /// Messaggio riscritto: al prossimo avvio la sessione si riprende solo fino a questa riga
+    /// (`--resume-session-at`), una volta sola.
+    resume_at: Mutex<HashMap<String, String>>,
 }
 
 /// Segna una sessione "in eliminazione" finché vive; si toglie da sola a ogni uscita.
@@ -213,6 +221,7 @@ impl Engine {
             exits: Mutex::new(HashMap::new()),
             interrupted: Mutex::new(interrupted),
             deleting: Mutex::new(HashSet::new()),
+            resume_at: Mutex::new(HashMap::new()),
         });
         Engine(inner)
     }
@@ -402,6 +411,86 @@ impl Engine {
             .map(|()| {
                 lock(&self.0.interrupted).remove(session_id);
             })
+    }
+
+    /// Riscrive il messaggio dell'utente `uuid` (come il «rewind» di Claude Code): la conversazione riparte dal punto
+    /// prima di quel messaggio con il testo nuovo; ciò che veniva dopo resta nel file come ramo abbandonato.
+    /// `restore_files`: prima riporta i file a com'erano prima del messaggio (`claude --rewind-files`); se non
+    /// riesce non cambia nulla. Il primo messaggio non ha un punto prima di sé: la conversazione riparte da capo in
+    /// una nuova (stesse impostazioni) e la vecchia va in archivio; restituisce l'id della nuova.
+    pub fn edit(&self, project_id: &str, session_id: &str, uuid: &str, text: &str, restore_files: bool) -> Result<Option<String>> {
+        crate::trust::ensure_project_trusted(&self.0.store, project_id)?;
+        let row = self.owned_conv(project_id, session_id)?;
+        if text.trim().is_empty() {
+            return Err("messaggio vuoto".into());
+        }
+        if let Some(conv) = self.live(session_id) {
+            let rt = lock(&conv.rt);
+            if !rt.finished && (rt.state.status == ConvStatus::Working || !rt.pending.is_empty()) {
+                return Err("Claude sta lavorando: aspetta la fine del turno o interrompilo".into());
+            }
+        }
+        let file = self.session_file(&row.cwd, session_id).ok_or("il file della conversazione non c'è ancora")?;
+        let parent = sessions::prompt_parent(&file, uuid)?;
+        self.stop(session_id);
+        if restore_files {
+            self.rewind_files(&row, session_id, uuid)?;
+        }
+        let Some(parent) = parent else {
+            let new_id = self.start(project_id, StartOpts { model: row.model.clone(), permission_mode: Some(row.permission_mode.clone()) })?;
+            if let Some(e) = row.effort.as_deref().filter(|e| valid_effort(e)) {
+                self.set_effort(project_id, &new_id, e)?;
+            }
+            self.send(project_id, &new_id, text, &[])?;
+            self.archive(project_id, session_id, true)?;
+            return Ok(Some(new_id));
+        };
+        lock(&self.0.resume_at).insert(session_id.to_string(), parent);
+        self.send(project_id, session_id, text, &[]).inspect_err(|_| {
+            lock(&self.0.resume_at).remove(session_id);
+        })?;
+        Ok(None)
+    }
+
+    /// `claude -p --resume <sessione> --rewind-files <messaggio>`: riporta i file a com'erano prima del messaggio ed
+    /// esce. Il processo della conversazione dev'essere già fermo.
+    fn rewind_files(&self, row: &Conversation, session_id: &str, uuid: &str) -> Result<()> {
+        let claude = self.claude_path().ok_or("claude non trovato")?;
+        let mut cmd = Command::new(&claude);
+        super::locate::in_new_session(&mut cmd);
+        let child = cmd
+            .args(["-p", "--resume", session_id, "--rewind-files", uuid])
+            .current_dir(&row.cwd)
+            .env_clear()
+            .envs(&self.0.launch.env)
+            .env(CHECKPOINT_ENV, "true")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("avvio di claude fallito: {e}"))?;
+        let pid = child.id();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(child.wait_with_output());
+        });
+        let out = match rx.recv_timeout(REWIND_TIMEOUT) {
+            Ok(r) => r.map_err(|e| format!("ripristino dei file non riuscito: {e}"))?,
+            Err(_) => {
+                super::locate::kill_group(pid);
+                return Err("ripristino dei file non riuscito: claude non ha risposto in tempo".into());
+            }
+        };
+        if out.status.success() {
+            return Ok(());
+        }
+        let msg = [&out.stderr, &out.stdout]
+            .iter()
+            .map(|b| String::from_utf8_lossy(b).trim().to_string())
+            .find(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("uscita {}", out.status));
+        let msg = msg.strip_prefix("Error: ").unwrap_or(&msg);
+        Err(format!("ripristino dei file non riuscito: {msg}"))
     }
 
     pub fn answer(&self, project_id: &str, session_id: &str, request_id: &str, choice: &str) -> Result<()> {
@@ -706,9 +795,14 @@ impl Engine {
     // ---------- processi ----------
 
     fn session_file_exists(&self, cwd: &str, session_id: &str) -> bool {
+        self.session_file(cwd, session_id).is_some()
+    }
+
+    fn session_file(&self, cwd: &str, session_id: &str) -> Option<PathBuf> {
         sessions::session_dirs_for(&self.0.sessions_root, &[cwd.to_string()])
             .iter()
-            .any(|d| d.join(format!("{session_id}.jsonl")).is_file())
+            .map(|d| d.join(format!("{session_id}.jsonl")))
+            .find(|f| f.is_file())
     }
 
     /// Avvia il processo della conversazione se non è già vivo (il controllo e l'avvio avvengono sotto lo
@@ -784,6 +878,10 @@ impl Engine {
         // una sessione mai usata non ha ancora il file: `--resume` fallirebbe
         let flag = if self.session_file_exists(&row.cwd, session_id) { "--resume" } else { "--session-id" };
         args.extend([flag.to_string(), session_id.to_string()]);
+        // messaggio riscritto: la conversazione riparte dal punto prima di quel messaggio
+        if let Some(at) = lock(&self.0.resume_at).remove(session_id).filter(|_| flag == "--resume") {
+            args.extend(["--resume-session-at".into(), at]);
+        }
         for f in project.folders.iter().filter(|f| **f != row.cwd) {
             args.extend(["--add-dir".into(), f.clone()]);
         }
@@ -795,6 +893,8 @@ impl Engine {
             .current_dir(&row.cwd)
             .env_clear()
             .envs(&self.0.launch.env)
+            // la CLI salva lo stato dei file a ogni messaggio: serve per ripristinarli riscrivendo un messaggio
+            .env(CHECKPOINT_ENV, "true")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1588,6 +1688,116 @@ mod tests {
         assert!(args.contains(&format!("--resume\n{sid}\n")) && !args.contains("--session-id"), "{args}");
         assert_eq!(env.engine.running("p1"), vec![sid.clone()]);
         assert_eq!(status(&env, &sid), "waiting");
+    }
+
+    /// Scrive il file di sessione di `sid` (cartella principale): due turni, `u1`/`a1` e `u2`/`a2`.
+    fn write_two_turns(env: &Env, sid: &str) {
+        let cwd = env.folders[0].to_string_lossy().into_owned();
+        let dir = env.sessions_root.join(sessions::encode_project_dir(&cwd));
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = |t: &str, uuid: &str, parent: Option<&str>, content: Value| {
+            json!({"type": t, "uuid": uuid, "parentUuid": parent, "isSidechain": false, "cwd": cwd, "sessionId": sid,
+                   "timestamp": "2026-12-03T09:00:00.000Z", "promptSource": "sdk", "message": {"role": t, "content": content}})
+            .to_string()
+        };
+        let text = |t: &str| json!([{"type": "text", "text": t}]);
+        let lines = [
+            line("user", "u1", None, json!("uno")),
+            line("assistant", "a1", Some("u1"), text("risposta uno")),
+            line("user", "u2", Some("a1"), json!("due")),
+            line("assistant", "a2", Some("u2"), text("risposta due")),
+        ];
+        std::fs::write(dir.join(format!("{sid}.jsonl")), lines.join("\n") + "\n").unwrap();
+    }
+
+    /// Conversazione avviata, un turno finito e il file di sessione con due turni.
+    fn conversation_with_two_turns(env: &Env) -> String {
+        let sid = env.engine.start("p1", StartOpts { model: Some("sonnet".into()), permission_mode: Some("plan".into()) }).unwrap();
+        env.engine.set_effort("p1", &sid, "high").unwrap();
+        env.engine.send("p1", &sid, "uno", &[]).unwrap();
+        wait_until("fine del turno", || env.sink.has_kind(&sid, "turnEnd") && status(&env, &sid) != "working");
+        write_two_turns(env, &sid);
+        sid
+    }
+
+    fn last_user_text(env: &Env, sid: &str) -> String {
+        stdin_lines(env, sid).iter().rev().find(|l| l["type"] == "user").map(|l| l["message"]["content"].as_str().unwrap_or("").to_string()).unwrap_or_default()
+    }
+
+    #[test]
+    fn editing_a_message_resumes_before_it_and_sends_the_new_text() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = conversation_with_two_turns(&env);
+        let spawns = read(&env.out.join(format!("{sid}.spawns"))).lines().count();
+        assert_eq!(env.engine.edit("p1", &sid, "u2", "due, riscritto", false).unwrap(), None);
+        wait_until("nuovo avvio", || read(&env.out.join(format!("{sid}.spawns"))).lines().count() == spawns + 1);
+        wait_until("testo nuovo inviato", || last_user_text(&env, &sid) == "due, riscritto");
+        let args = read(&env.out.join(format!("{sid}.args")));
+        assert!(args.contains(&format!("--resume\n{sid}\n--resume-session-at\na1\n")), "{args}");
+        assert!(!env.out.join(format!("{sid}.rewind")).exists(), "i file non si toccano se non richiesto");
+        // il punto di ripresa vale una volta sola: un avvio successivo riprende normalmente (ramo nuovo)
+        wait_until("fine del turno", || status(&env, &sid) != "working");
+        env.engine.stop(&sid);
+        env.engine.send("p1", &sid, "tre", &[]).unwrap();
+        wait_until("terzo avvio", || read(&env.out.join(format!("{sid}.spawns"))).lines().count() == spawns + 2);
+        let args = read(&env.out.join(format!("{sid}.args")));
+        assert!(args.contains(&format!("--resume\n{sid}\n")) && !args.contains("--resume-session-at"), "{args}");
+    }
+
+    #[test]
+    fn editing_can_restore_files_first_and_a_failed_restore_changes_nothing() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = conversation_with_two_turns(&env);
+        env.engine.edit("p1", &sid, "u2", "due, riscritto", true).unwrap();
+        let rewind = read(&env.out.join(format!("{sid}.rewind")));
+        assert!(rewind.contains(&format!("--resume\n{sid}\n--rewind-files\nu2\n")), "{rewind}");
+        wait_until("testo nuovo inviato", || last_user_text(&env, &sid) == "due, riscritto");
+
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx), ("FAKE_CLAUDE_REWIND_FAIL", "nessun checkpoint per questo messaggio")]);
+        let sid = conversation_with_two_turns(&env);
+        let err = env.engine.edit("p1", &sid, "u2", "due, riscritto", true).unwrap_err();
+        assert_eq!(err, "ripristino dei file non riuscito: nessun checkpoint per questo messaggio");
+        assert_ne!(last_user_text(&env, &sid), "due, riscritto");
+        assert!(lock(&env.engine.0.resume_at).is_empty(), "nessun punto di ripresa lasciato indietro");
+    }
+
+    #[test]
+    fn editing_the_first_message_starts_over_in_a_new_conversation() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = conversation_with_two_turns(&env);
+        let new_id = env.engine.edit("p1", &sid, "u1", "uno, riscritto", false).unwrap().expect("conversazione nuova");
+        assert_ne!(new_id, sid);
+        wait_until("testo inviato alla nuova", || last_user_text(&env, &new_id) == "uno, riscritto");
+        let old = env.store.get_conversation(&sid).unwrap().unwrap();
+        let new = env.store.get_conversation(&new_id).unwrap().unwrap();
+        assert!(old.archived && !new.archived);
+        // le impostazioni della vecchia (la fixture ne aggiorna modello e modalità con quelli riportati dalla CLI)
+        assert_eq!((&new.model, &new.permission_mode, &new.effort), (&old.model, &old.permission_mode, &old.effort));
+        assert_eq!(new.effort.as_deref(), Some("high"));
+        assert!(!env.engine.is_running(&sid));
+    }
+
+    #[test]
+    fn edit_is_refused_while_working_and_for_what_is_not_a_prompt() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let sid = conversation_with_two_turns(&env);
+        for (uuid, text) in [("a1", "x"), ("nessuno", "x"), ("u2", "  ")] {
+            let err = env.engine.edit("p1", &sid, uuid, text, false).unwrap_err();
+            assert!(err == "questo messaggio non si può modificare" || err == "messaggio vuoto", "{uuid}: {err}");
+        }
+        assert!(env.engine.edit("p2", &sid, "u2", "x", false).is_err(), "solo dal progetto della conversazione");
+
+        let env = setup(&[("FAKE_CLAUDE_HANG", "1")]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.send("p1", &sid, "uno", &[]).unwrap();
+        write_two_turns(&env, &sid);
+        let err = env.engine.edit("p1", &sid, "u2", "x", false).unwrap_err();
+        assert!(err.contains("sta lavorando"), "{err}");
+        assert!(env.engine.is_running(&sid), "il turno in corso non viene toccato");
     }
 
     #[test]

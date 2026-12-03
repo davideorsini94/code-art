@@ -64,6 +64,10 @@ export const convStart = (projectId: string, opts: ConvStartOpts = {}) => invoke
 /** `filePaths`: allegati (immagini, PDF, testo, altri file), che il motore trasforma in blocchi del messaggio. */
 export const convSend = (sessionId: string, text: string, filePaths: string[] = []) =>
   invoke<void>('conv_send', { sessionId, text, filePaths })
+/** Riscrive un messaggio già inviato (`messageId`: il suo uuid nel file di sessione) e riparte da lì; `restoreFiles`
+ *  riporta prima i file a com'erano. Ritorna l'id della conversazione nuova se si è ripartiti da capo (primo messaggio). */
+export const convEdit = (sessionId: string, messageId: string, text: string, restoreFiles: boolean) =>
+  invoke<string | null>('conv_edit', { sessionId, messageId, text, restoreFiles })
 /** `choice`: permesso `allow`/`deny`; piano `approve`/`reject`; domanda = etichetta scelta o testo libero. */
 export const convAnswer = (sessionId: string, requestId: string, choice: string) =>
   invoke<void>('conv_answer', { sessionId, requestId, choice })

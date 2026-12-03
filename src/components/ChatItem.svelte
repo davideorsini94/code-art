@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte'
   import ChatItem from './ChatItem.svelte'
   import AskBox from './AskBox.svelte'
+  import UserMessage from './UserMessage.svelte'
   import PlainBlock from './PlainBlock.svelte'
   import { renderMarkdown } from '../lib/safe-markdown'
   import { links } from '../lib/conv/links'
@@ -42,8 +43,6 @@
     const timer = setTimeout(show, wait)
     return () => clearTimeout(timer)
   })
-  const imagesNote = $derived(item.kind === 'user' && item.images.length ? (item.images.length === 1 ? '1 immagine allegata' : `${item.images.length} immagini allegate`) : null)
-  const filesNote = $derived(item.kind === 'user' && item.files?.length ? `Allegati: ${item.files.join(', ')}` : null)
 
   const action = $derived(item.kind === 'tool' ? diffAction(item.name, item.input, item.filePath) : null)
   const steps = $derived(row.children.filter((c) => c.kind === 'tool').length)
@@ -78,7 +77,7 @@
 </script>
 
 {#if item.kind === 'user'}
-  <div class="msg me"><span class="txt">{item.text}</span>{#if imagesNote}<span class="imgs">{imagesNote}</span>{/if}{#if filesNote}<span class="imgs">{filesNote}</span>{/if}</div>
+  <UserMessage {item} {sessionId} />
 {:else if item.kind === 'assistant'}
   <div class="msg ai md" use:links>{@html renderMarkdown(shown)}</div>
 {:else if item.kind === 'tool' && isSubagent(item.name)}
@@ -135,9 +134,7 @@
 
 <style>
   .msg { padding: 9px 12px; border-radius: 13px; max-width: 92%; overflow-wrap: anywhere; }
-  .me { background: var(--accent-soft); border: 1px solid var(--accent-line); margin-left: auto; }
   .txt { white-space: pre-wrap; }
-  .imgs { display: block; margin-top: 4px; color: var(--faint); font-size: 11px; }
   .ai { background: var(--glass); border: 1px solid var(--edge-soft); }
   .tool, .sub { font: 11.5px ui-monospace, 'SF Mono', monospace; color: var(--dim); border-radius: 9px; background: var(--well); padding: 2px 10px; }
   .sub { border: 1px solid var(--edge-soft); }
