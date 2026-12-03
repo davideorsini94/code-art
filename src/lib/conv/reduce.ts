@@ -92,9 +92,13 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       return
     }
     case 'userEcho': {
-      // la CLI ha preso il più vecchio messaggio inviato da qui; se era in coda entra nella chat ora, nel punto in cui
-      // Claude lo legge
-      const i = d.items.findIndex((x) => x.kind === 'user' && x.awaiting)
+      // la CLI ha preso un messaggio inviato da qui; se era in coda entra nella chat ora, nel punto in cui Claude lo
+      // legge. Si cerca quello con lo stesso testo: l'eco può arrivare prima che il messaggio sia aggiunto alla chat
+      // (CLI già avviata), e il messaggio resta in attesa di un'eco già passata; abbinare alla cieca il più vecchio
+      // farebbe restare in coda quello giusto. Senza testo uguale (es. solo allegati) vale il più vecchio in attesa.
+      const waiting = (x: ChatItem): x is Extract<ChatItem, { kind: 'user' }> => x.kind === 'user' && !!x.awaiting
+      const same = d.items.findIndex((x) => waiting(x) && x.text.trim() === ev.text.trim())
+      const i = same >= 0 ? same : d.items.findIndex(waiting)
       if (i < 0) return
       const { awaiting: _a, queued, ...msg } = d.items[i] as Extract<ChatItem, { kind: 'user' }>
       if (queued) {

@@ -270,6 +270,20 @@ describe('queued messages', () => {
     expect(ids(s)).toEqual(['local:1', 'local:2'])
   })
 
+  it('an echo goes to the message with the same text, even if an older one is still waiting for an echo already gone', () => {
+    // l'eco di «primo» è arrivata prima che il messaggio fosse aggiunto: «primo» resta in attesa
+    let s = reduce(initialState([]), { kind: 'userEcho', text: 'primo' })
+    s = appendUser(s, 'local:1', 'primo', [])
+    s = appendUser(s, 'local:2', 'secondo', [], true)
+    // «Invia ora»: la CLI riparte con il messaggio in coda e ne manda l'eco
+    s = reduce(s, { kind: 'userEcho', text: ' secondo ' })
+    expect(queuedMessages(s.items)).toEqual([])
+    expect(ids(s)).toEqual(['local:1', 'local:2'])
+    // senza testo uguale (es. solo allegati) vale il più vecchio in attesa
+    s = reduce(s, { kind: 'userEcho', text: '' })
+    expect(s.items[0]).not.toHaveProperty('awaiting')
+  })
+
   it('reconcile keeps the messages still in the queue after the history', () => {
     const live = appendUser(initialState([]), 'local:9', 'dopo', [], true)
     const r = reconcile(live, [{ kind: 'user', id: 'u1', text: 'prima', images: [] }])
