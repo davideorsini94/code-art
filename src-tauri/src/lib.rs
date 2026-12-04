@@ -76,7 +76,7 @@ pub fn run() {
                 store.clone(),
                 sink,
                 claude::sessions::default_root(),
-                std::sync::Arc::new(claude::titles::ClaudeRunner::new(launch)),
+                std::sync::Arc::new(claude::titles::ClaudeRunner::new(launch.clone())),
             );
             engine.set_titles(titles.clone());
             // browser interno: registro delle schede e strumenti di Claude (server MCP `codeart`)
@@ -85,6 +85,23 @@ pub fn run() {
                 browser::agent::TauriNative { app: app.handle().clone(), registry: browser_registry.clone() },
                 browser_registry.clone(),
             )));
+            // soglie dei limiti d'uso: letture da `/usage` (nessun consumo) e dagli eventi della CLI
+            let usage_launch = launch.clone();
+            let limits = limits::controller::Limits::new(
+                store.clone(),
+                Box::new(move || {
+                    let l = &**usage_launch;
+                    let claude = l.claude.as_ref()?;
+                    let text = limits::usage::fetch_usage(claude, &l.env).ok()?;
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+                    Some(limits::usage::parse_usage(&text, now, &limits::usage::LocalClock))
+                }),
+                Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)),
+            );
+            limits.set_ops(std::sync::Arc::new(claude::engine::EngineOps(engine.clone())));
+            engine.set_limits(limits.clone());
+            limits.start();
+            app.manage(limits);
             app.manage(engine);
             app.manage(browser_registry);
             app.manage(titles);

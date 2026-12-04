@@ -54,7 +54,17 @@ impl Clock for LocalClock {
     }
 }
 
-/// Giorni dal 1970-01-01 di una data del calendario civile (algoritmo di H. Hinnant).
+/// `14:05`: ora locale di un istante (per i messaggi).
+pub fn local_hm(t: i64) -> String {
+    let tt = t as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: puntatori validi per la durata della chiamata
+    unsafe { libc::localtime_r(&tt, &mut tm) };
+    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+}
+
+/// Giorni dal 1970-01-01 di una data del calendario civile (algoritmo di H. Hinnant); per l'orologio dei test.
+#[cfg(test)]
 pub fn days(y: i32, m: u32, d: u32) -> i64 {
     let y = i64::from(y) - i64::from(m <= 2);
     let era = y.div_euclid(400);
@@ -65,7 +75,8 @@ pub fn days(y: i32, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Data del calendario civile dai giorni dal 1970-01-01.
+/// Data del calendario civile dai giorni dal 1970-01-01; per l'orologio dei test.
+#[cfg(test)]
 pub fn civil(z: i64) -> (i32, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);

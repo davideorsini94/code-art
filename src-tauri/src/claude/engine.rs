@@ -188,6 +188,8 @@ struct Inner {
     /// Browser interno per gli strumenti del server MCP `codeart` (impostato una volta all'avvio dell'app; senza,
     /// ogni strumento risponde con un errore).
     browser: OnceLock<Arc<dyn crate::browser::host::BrowserHost>>,
+    /// Soglie dei limiti d'uso: riceve le letture dei limiti e i confini dei turni (impostato all'avvio dell'app).
+    limits: OnceLock<Arc<crate::limits::controller::Limits>>,
 }
 
 /// Segna una sessione "in eliminazione" finché vive; si toglie da sola a ogni uscita.
@@ -226,6 +228,7 @@ impl Engine {
             deleting: Mutex::new(HashSet::new()),
             resume_at: Mutex::new(HashMap::new()),
             browser: OnceLock::new(),
+            limits: OnceLock::new(),
         });
         Engine(inner)
     }
@@ -239,6 +242,41 @@ impl Engine {
     /// Coda di titolazione (impostata una volta all'avvio dell'app): a fine turno decide se ritolare.
     pub fn set_titles(&self, q: super::titles::TitleQueue) {
         let _ = self.0.titles.set(q);
+    }
+
+    /// Controllore delle soglie dei limiti d'uso (impostato una volta all'avvio dell'app).
+    pub fn set_limits(&self, l: Arc<crate::limits::controller::Limits>) {
+        let _ = self.0.limits.set(l);
+    }
+
+    /// Un messaggio dell'utente sta per partire: per le soglie dei limiti vuol dire «vai oltre» se la conversazione è in
+    /// pausa o sopra soglia (prima dell'invio, così il turno nuovo non viene interrotto).
+    pub fn user_sending(&self, project_id: &str, session_id: &str) -> Result<()> {
+        self.owned_conv(project_id, session_id)?;
+        if let Some(l) = self.0.limits.get() {
+            l.on_user_send(session_id);
+        }
+        Ok(())
+    }
+
+    /// Avvisa il controllore delle soglie su un thread proprio (può interrompere o inviare: mai dentro la lettura).
+    fn to_limits(&self, ev: &ClaudeEvent, session_id: &str) {
+        let Some(limits) = self.0.limits.get().cloned() else { return };
+        let sid = session_id.to_string();
+        match ev {
+            ClaudeEvent::RateLimit { windows } => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                let usage = crate::limits::usage::from_rate_windows(windows, now);
+                std::thread::spawn(move || limits.on_usage(usage));
+            }
+            ClaudeEvent::Init { .. } => {
+                std::thread::spawn(move || limits.on_turn_start(&sid));
+            }
+            ClaudeEvent::TurnEnd { .. } => {
+                std::thread::spawn(move || limits.on_turn_end(&sid));
+            }
+            _ => {}
+        }
     }
 
     /// Browser interno che esegue gli strumenti `mcp__codeart__browser_*` (impostato una volta all'avvio dell'app).
@@ -1070,6 +1108,7 @@ impl Engine {
             if forward {
                 self.emit_event(&conv.project_id, session_id, &ev);
             }
+            self.to_limits(&ev, session_id);
             if changed {
                 self.emit_upsert(session_id);
             }
@@ -1293,6 +1332,28 @@ use tauri::AppHandle;
 
 /// Emette verso la finestra del progetto, con l'id del progetto nel nome dell'evento
 /// (`projects::project_event`); se la finestra è chiusa l'evento si perde (lo stato resta salvato).
+/// Le conversazioni viste dal controllore delle soglie.
+pub struct EngineOps(pub Engine);
+
+impl crate::limits::controller::ConvOps for EngineOps {
+    fn working(&self, sid: &str) -> bool {
+        self.0 .0.store.get_conversation(sid).ok().flatten().is_some_and(|c| c.status == "working")
+    }
+    fn interrupt(&self, sid: &str) -> Result<()> {
+        let c = self.0 .0.store.get_conversation(sid)?.ok_or("conversazione inesistente")?;
+        self.0.interrupt(&c.project_id, sid)
+    }
+    fn send_app_message(&self, sid: &str, text: &str) -> Result<()> {
+        let c = self.0 .0.store.get_conversation(sid)?.ok_or("conversazione inesistente")?;
+        self.0.send(&c.project_id, sid, text, &[])
+    }
+    fn emit(&self, sid: &str, event: &str, payload: Value) {
+        if let Ok(Some(c)) = self.0 .0.store.get_conversation(sid) {
+            self.0 .0.sink.emit(&c.project_id, event, payload);
+        }
+    }
+}
+
 pub struct TauriSink(pub AppHandle);
 
 impl EventSink for TauriSink {
@@ -1553,6 +1614,19 @@ mod tests {
 
     fn mcp_reply(env: &Env, sid: &str, request_id: &str) -> Option<Value> {
         stdin_lines(env, sid).into_iter().find(|l| l["type"] == "control_response" && l["response"]["request_id"] == request_id)
+    }
+
+    #[test]
+    fn the_cli_usage_reading_and_the_turn_boundaries_reach_the_limits_controller() {
+        let fx = fixture("simple-turn");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let limits = crate::limits::controller::Limits::new(env.store.clone(), Box::new(|| None), Box::new(|| 1_796_400_000));
+        env.engine.set_limits(limits.clone());
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.send("p1", &sid, "ciao", &[]).unwrap();
+        wait_until("fine turno", || env.sink.has_kind(&sid, "turnEnd"));
+        // il `rate_limit_event` della fixture: 5 ore e settimana
+        wait_until("lettura dei limiti", || limits.usage(i64::MAX).is_some_and(|u| u.five_hour.is_some() && u.weekly.is_some()));
     }
 
     #[test]
