@@ -7,6 +7,7 @@
   import QueueStrip from './QueueStrip.svelte'
   import Composer from './Composer.svelte'
   import LimitsBanner from './LimitsBanner.svelte'
+  import ArtifactsButton from './ArtifactsButton.svelte'
   import ConvTabs from './ConvTabs.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
   import { chat } from '../lib/stores/chat.svelte'
@@ -141,6 +142,7 @@
       <div class="chatH">
         <span class="dot {dotClass}" aria-hidden="true" use:tooltip={STATUS_TIP[conv.status]}></span>
         <span class="title" use:tooltip={convTitle(conv.title)}>{convTitle(conv.title)}</span>
+        {#if cs}<ArtifactsButton items={cs.items} />{/if}
       </div>
       {#if conv.prevTitle}
         <div class="was">

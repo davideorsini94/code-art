@@ -127,4 +127,19 @@ describe('browser store', () => {
     await settle()
     expect(editor.tabs.find((t) => t.key === key)?.message).toContain('indirizzo non ammesso')
   })
+
+  it('reveal brings an already open page to the front instead of opening it again', async () => {
+    await browser.open('https://claude.ai/artifact/Abc123')
+    editor.addBrowser(null)
+    expect(editor.active).not.toBe('browser:browser-1')
+    browserCreate.mockClear()
+    await browser.reveal('https://claude.ai/artifact/Abc123')
+    expect(editor.active).toBe('browser:browser-1')
+    expect(browserCreate).not.toHaveBeenCalled()
+    // non aperta: nuova scheda
+    browserCreate.mockImplementationOnce(async (url) => tab({ id: 'browser-2', url }))
+    await browser.reveal('https://claude.ai/artifact/Other9')
+    expect(browserCreate).toHaveBeenCalledWith('https://claude.ai/artifact/Other9')
+    expect(editor.active).toBe('browser:browser-2')
+  })
 })
