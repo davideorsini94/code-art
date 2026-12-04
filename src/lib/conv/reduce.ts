@@ -21,7 +21,21 @@ export type AgentTask = {
   /** Avvio in ms Unix (dal `written_at` della CLI), per il tempo trascorso dal vivo. */
   startedAt: number | null
 }
-export type ChatState = { items: ChatItem[]; todos: TodoItem[]; tasks: AgentTask[]; contextUsedPct: number | null }
+export type ChatState = {
+  items: ChatItem[]
+  todos: TodoItem[]
+  tasks: AgentTask[]
+  contextUsedPct: number | null
+  /** Echi della CLI arrivati prima del loro messaggio (la CLI può confermare prima che `convSend` torni): si
+   *  abbinano quando il messaggio viene aggiunto, se arriva entro `ECHO_TTL_MS`. */
+  echoes?: { text: string; at: number }[]
+}
+
+const ECHO_TTL_MS = 30_000
+const MAX_ECHOES = 10
+
+/** `/comando`: la CLI lo esegue da sé (fra un turno e l'altro) e non ne rimanda mai l'eco. */
+export const isSlashCommand = (text: string) => /^\/[A-Za-z]/.test(text.trim())
 
 export const initialState = (history: ChatItem[]): ChatState => ({ items: history, todos: [], tasks: [], contextUsedPct: null })
 
@@ -96,10 +110,15 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       // legge. Si cerca quello con lo stesso testo: l'eco può arrivare prima che il messaggio sia aggiunto alla chat
       // (CLI già avviata), e il messaggio resta in attesa di un'eco già passata; abbinare alla cieca il più vecchio
       // farebbe restare in coda quello giusto. Senza testo uguale (es. solo allegati) vale il più vecchio in attesa.
-      const waiting = (x: ChatItem): x is Extract<ChatItem, { kind: 'user' }> => x.kind === 'user' && !!x.awaiting
+      // i comandi `/` non hanno mai un'eco: non le prendono
+      const waiting = (x: ChatItem): x is Extract<ChatItem, { kind: 'user' }> => x.kind === 'user' && !!x.awaiting && !isSlashCommand(x.text)
       const same = d.items.findIndex((x) => waiting(x) && x.text.trim() === ev.text.trim())
       const i = same >= 0 ? same : d.items.findIndex(waiting)
-      if (i < 0) return
+      if (i < 0) {
+        // il messaggio non c'è ancora: l'eco aspetta che arrivi (vedi `appendUser`)
+        d.echoes = [...(d.echoes ?? []), { text: ev.text.trim(), at: Date.now() }].slice(-MAX_ECHOES)
+        return
+      }
       const { awaiting: _a, queued, ...msg } = d.items[i] as Extract<ChatItem, { kind: 'user' }>
       if (queued) {
         d.items.splice(i, 1)
@@ -132,11 +151,25 @@ function apply(d: ChatState, ev: ClaudeEvent): void {
       d.tasks = settleTasks(d.tasks)
       return
     }
-    case 'turnEnd':
+    case 'turnEnd': {
       d.contextUsedPct = ev.contextUsedPct
       // a fine turno gli agenti in primo piano sono finiti (anche se interrotti): restano solo quelli in background
       d.tasks = settleTasks(d.tasks.filter((t) => t.background))
+      // i comandi `/` non hanno eco: quelli inviati a turno fermo non aspettano più; il primo in coda parte adesso
+      // (la CLI li esegue uno per turno, dopo quello in corso) ed entra nella chat
+      d.items = d.items.map((x) => {
+        if (x.kind !== 'user' || !x.awaiting || x.queued || !isSlashCommand(x.text)) return x
+        const { awaiting: _a, ...rest } = x
+        return rest
+      })
+      const q = d.items.findIndex((x) => x.kind === 'user' && x.queued && isSlashCommand(x.text))
+      if (q >= 0) {
+        const { awaiting: _a, queued: _q, ...cmd } = d.items[q] as Extract<ChatItem, { kind: 'user' }>
+        d.items.splice(q, 1)
+        d.items.push(cmd)
+      }
       return
+    }
     case 'unknown':
       // lo stesso errore già mostrato come messaggio sintetico della CLI: una volta sola
       if (ev.label === ERROR_LABEL && isShownError(d.items, ev.json)) return
@@ -158,7 +191,7 @@ function markAnswered(d: ChatState, requestId: string) {
   if (i >= 0) d.items[i] = { ...(d.items[i] as Extract<ChatItem, { kind: 'ask' }>), answered: true }
 }
 
-const draft = (s: ChatState): ChatState => ({ items: [...s.items], todos: [...s.todos], tasks: [...s.tasks], contextUsedPct: s.contextUsedPct })
+const draft = (s: ChatState): ChatState => ({ items: [...s.items], todos: [...s.todos], tasks: [...s.tasks], contextUsedPct: s.contextUsedPct, echoes: [...(s.echoes ?? [])] })
 
 /** Funzione pura: lo stato in ingresso non viene modificato. Un evento che riferisce un id inesistente non fa nulla. */
 export function reduce(state: ChatState, ev: ClaudeEvent): ChatState {
@@ -187,7 +220,15 @@ export function appendUser(state: ChatState, id: string, text: string, images: s
   const d = draft(state)
   const item: Extract<ChatItem, { kind: 'user' }> = { kind: 'user', id, text, images, awaiting: true }
   if (files.length) item.files = files
-  if (queued) item.queued = true
+  // l'eco è già passata (la CLI ha confermato prima che il messaggio fosse aggiunto): preso, non in coda
+  const now = Date.now()
+  const fresh = (d.echoes ?? []).filter((e) => now - e.at <= ECHO_TTL_MS)
+  const e = isSlashCommand(text) ? -1 : fresh.findIndex((x) => x.text === text.trim())
+  if (e >= 0) {
+    fresh.splice(e, 1)
+    delete item.awaiting
+  } else if (queued) item.queued = true
+  d.echoes = fresh
   d.items.push(item)
   return d
 }
