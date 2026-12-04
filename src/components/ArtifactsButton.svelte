@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import { browser } from '../lib/stores/browser.svelte'
+  import { editor } from '../lib/stores/editor.svelte'
   import { openExternal } from '../lib/external'
   import { overlay } from '../lib/browser/overlay.svelte'
   import { tooltip } from '../lib/tooltip'
@@ -11,6 +12,12 @@
   let { items }: { items: ChatItem[] } = $props()
 
   const list = $derived(conversationArtifacts(items))
+  /** Titolo della pagina se l'artifact è aperto in una scheda del browser interno (senza il «| Claude» finale). */
+  function tabTitle(a: Artifact): string | null {
+    const t = editor.tabs.find((x) => x.browser?.url?.startsWith(a.url))?.browser?.title
+    const clean = t?.replace(/\s*[|·–—-]\s*Claude\s*$/, '').trim()
+    return clean && clean !== 'Claude' ? clean : null
+  }
   let open = $state(false)
   let root = $state<HTMLElement>()
 
@@ -48,8 +55,9 @@
     {#if open}
       <div use:overlay class="menu glass-strong" role="menu" aria-label="Artifact della conversazione">
         {#each list as a (a.id)}
+          {@const title = a.title ?? tabTitle(a)}
           <button role="menuitem" use:tooltip={'Apri nel browser interno (⌘-clic: browser di sistema)'} onclick={(e) => pick(e, a)}>
-            <span class="t">{a.title ?? 'Artifact'}</span>
+            <span class="t" class:none={!title}>{title ?? 'Senza titolo'}</span>
             <span class="id">{a.id.slice(0, 8)}</span>
           </button>
         {/each}
@@ -67,5 +75,6 @@
   .menu button { display: flex; align-items: baseline; gap: 10px; text-align: left; background: none; border: 0; color: var(--txt); padding: 6px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 400; cursor: default; }
   .menu button:hover { background: var(--glass2); }
   .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t.none { color: var(--faint); font-style: italic; }
   .id { flex: none; font: 10.5px ui-monospace, 'SF Mono', monospace; color: var(--faint); }
 </style>

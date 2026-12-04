@@ -47,4 +47,42 @@ describe('conversationArtifacts', () => {
     ]
     expect(conversationArtifacts(items)).toEqual([{ id: 'RfwooNPEqurSxvSddBeDMd', url: A, title: 'Finale' }])
   })
+
+  it('the built-in Artifact tool (as Claude Code calls it): title when creating', () => {
+    const items: ChatItem[] = [
+      tool('t1', 'Artifact', { action: 'publish', type_url: TYPE, title: 'JMS Surgical Sets & Photo Plan' }, `Created a new Artifact at ${A} (version 1) from the Artifact type ${TYPE} (release 2)`),
+      tool('t2', 'Artifact', { action: 'publish', url: A, files: {} }, `Updated the Artifact at ${A} (Version 2, version id 3)`),
+    ]
+    expect(conversationArtifacts(items)).toEqual([{ id: 'RfwooNPEqurSxvSddBeDMd', url: A, title: 'JMS Surgical Sets & Photo Plan' }])
+  })
+
+  it('without a title: the publish description (first clause), then the published file name', () => {
+    const items: ChatItem[] = [
+      tool('t1', 'Artifact', { file_path: '/Users/dev/scratch/avanzamento-jarvis.html', icon: 'progress', description: 'Stato in tempo reale della costruzione di Jarvis: task, revisioni e attività in parallelo' },
+        `Published /Users/dev/scratch/avanzamento-jarvis.html at ${B} (Version 1, version id 1)`),
+      tool('t2', 'Artifact', { file_path: '/Users/dev/scratch/piano_migrazione-db.html' }, `Published /Users/dev/scratch/piano_migrazione-db.html at ${A} (Version 1)`),
+    ]
+    expect(conversationArtifacts(items)).toEqual([
+      { id: 'RfwooNPEqurSxvSddBeDMd', url: A, title: 'Piano migrazione db' },
+      { id: 'RFPMDnHpf3bpkky86XE3c4', url: B, title: 'Stato in tempo reale della costruzione di Jarvis' },
+    ])
+  })
+
+  it('an artifact read in the conversation is titled from its page; one only opened still counts', () => {
+    const items: ChatItem[] = [
+      tool('t1', 'Artifact', { action: 'read', url: B }, `[Artifact c45d (version 1) — owned by you] <cowritten-artifact-html><html><head><title>Avanzamento Jarvis</title></head></html>`),
+      tool('t2', 'Artifact', { action: 'open', url: A }, `Opened the Artifact at ${A} for the user. Nothing was published or changed.`),
+    ]
+    expect(conversationArtifacts(items)).toEqual([
+      { id: 'RfwooNPEqurSxvSddBeDMd', url: A, title: null },
+      { id: 'RFPMDnHpf3bpkky86XE3c4', url: B, title: 'Avanzamento Jarvis' },
+    ])
+  })
+
+  it('a link Claude introduces with a bold label is titled from the label', () => {
+    expect(conversationArtifacts([ai('a1', `Ho preparato:\n- **Presentazione di 10 slide:** ${A}. Per ora la vedi solo tu.\nM1 è al 47%: ${B}`)])).toEqual([
+      { id: 'RFPMDnHpf3bpkky86XE3c4', url: B, title: null },
+      { id: 'RfwooNPEqurSxvSddBeDMd', url: A, title: 'Presentazione di 10 slide' },
+    ])
+  })
 })
