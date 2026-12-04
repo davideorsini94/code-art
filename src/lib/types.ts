@@ -265,3 +265,14 @@ export type DbExported = { path: string; rows: number }
 
 /** Un database MongoDB con le sue collezioni (in ordine alfabetico). */
 export type MongoDb = { database: string; collections: string[] }
+
+/** Scheda del browser interno come la descrive il core (`browser:state`, `browser:opened`). */
+export interface BrowserTab {
+  id: string
+  url: string
+  title: string
+  loading: boolean
+  canBack: boolean
+  canForward: boolean
+  active: boolean
+}

@@ -241,6 +241,15 @@ Effetti: F = file, P = processi, R = rete (nessun comando fa richieste di rete p
 | `conv_save_attachment` | corpo binario, header `name` | finestra di progetto; ≤ 20 MB; nome reso sicuro (`attachment_name`: niente cartelle, punti iniziali né caratteri di controllo, ≤ 120 caratteri) | finestra | F (cartella degli allegati dell'app) |
 | `conv_edit` | `sessionId`, `messageId`, `text`, `restoreFiles` | UUID; del progetto; fidato; testo non vuoto; rifiutato se la conversazione lavora o ha richieste aperte; `messageId` deve essere un messaggio dell'utente nel file della sessione (`prompt_parent`) | finestra | P (`claude --resume-session-at`, o `--rewind-files` prima), F (file del progetto se si ripristinano) |
 | `conv_pending` | `sessionId` | del progetto | finestra | — |
+| `browser_create` | `url` | finestra di progetto; URL `http(s)` ammesso da `allow_browser_navigation` (mai l'origine dell'app) | finestra | R (la WebView del browser carica la pagina) |
+| `browser_close` | `id` | la scheda è della finestra chiamante (altrimenti `forbidden`) | finestra | chiude la WebView |
+| `browser_set_bounds` | `id`, `x`, `y`, `w`, `h` | scheda della finestra; numeri finiti | finestra | — |
+| `browser_set_visible` | `id`, `visible` | scheda della finestra | finestra | — |
+| `browser_activate` | `id?` | scheda della finestra | finestra | — |
+| `browser_go` | `id`, `target` | scheda della finestra; `back`/`forward`/`reload`/`stop` o URL `http(s)` ammesso dalla guardia | finestra | R |
+| `browser_focus_page` | `id` | scheda della finestra | finestra | — |
+| `browser_snapshot` | `id` | scheda della finestra; risposta binaria (PNG della parte visibile) | finestra | — |
+| `browser_tabs` | — | finestra di progetto | finestra | — |
 | `conv_rename` | `sessionId`, `title` | del progetto; lunghezza e caratteri di controllo | finestra | — |
 | `conv_unlock_title` | `sessionId` | del progetto | finestra | — |
 | `editor_set_dirty` | `count` | finestra di progetto; ≤ 10 000; per finestra, dimenticato alla sua distruzione | finestra | — (la chiusura e l'uscita chiedono conferma) |

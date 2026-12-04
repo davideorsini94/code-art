@@ -78,6 +78,7 @@ pub fn run() {
             );
             engine.set_titles(titles.clone());
             app.manage(engine);
+            app.manage(std::sync::Arc::new(browser::registry::Registry::default()));
             app.manage(titles);
             app.manage(store.clone());
             app.manage(life.clone());
@@ -153,6 +154,15 @@ pub fn run() {
             claude::commands::conv_start,
             claude::commands::conv_send,
             claude::commands::conv_edit,
+            browser::commands::browser_create,
+            browser::commands::browser_close,
+            browser::commands::browser_set_bounds,
+            browser::commands::browser_set_visible,
+            browser::commands::browser_activate,
+            browser::commands::browser_go,
+            browser::commands::browser_focus_page,
+            browser::commands::browser_snapshot,
+            browser::commands::browser_tabs,
             claude::commands::conv_answer,
             claude::commands::conv_interrupt,
             claude::commands::conv_set_model,

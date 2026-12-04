@@ -270,6 +270,8 @@ pub fn on_window_destroyed(app: &AppHandle, label: &str) {
         app.state::<std::sync::Arc<crate::lsp::Lsp>>().stop_project(id);
     }
     app.state::<crate::pty::Ptys>().kill_owner(label);
+    // le WebView del browser muoiono con la finestra: via anche dal registro
+    app.state::<std::sync::Arc<crate::browser::registry::Registry>>().close_window(label);
     app.state::<std::sync::Arc<crate::lifecycle::Lifecycle>>().window_gone(label);
     let quitting = app.state::<Quitting>().0.load(Ordering::SeqCst);
     let others_open = other_project_windows(app, label);

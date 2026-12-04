@@ -59,8 +59,11 @@ strip = "none"
 # badge sul Dock anche senza finestre (la API di Tauri passa da una finestra)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSDockTile"] }
-objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSApplication", "NSDockTile", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSValue"] }
+# browser interno: chiamate dirette alla WKWebView (JavaScript in un mondo isolato, istantanee, cronologia)
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKWebViewConfiguration", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo", "WKUserScript", "WKUserContentController"] }
+block2 = "0.6.2"
 # Portachiavi (Security.framework, FFI dichiarata a mano in ssh/keychain.rs); già nel Cargo.lock come dipendenza indiretta
 core-foundation = "0.10"
 
