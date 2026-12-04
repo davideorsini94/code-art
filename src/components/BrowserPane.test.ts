@@ -48,6 +48,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   for (const t of [...editor.tabs]) editor.close(t.key)
   vi.clearAllMocks()
@@ -137,6 +138,42 @@ describe('BrowserPane', () => {
     expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', true)
     expect(screen.queryByRole('img', { name: 'Istantanea della pagina' })).toBeNull()
     menu.remove()
+  })
+
+  it('an overlay that goes away before the snapshot is ready never leaves the page hidden', async () => {
+    let finish: (b: Uint8Array) => void = () => {}
+    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array>((r) => (finish = r)))
+    render(BrowserPane, { tab: tab(), active: true })
+    resize?.()
+    await tick()
+    const tip = document.createElement('div')
+    tip.getBoundingClientRect = () => ({ x: 400, y: 100, width: 80, height: 20, left: 400, top: 100, right: 480, bottom: 120, toJSON: () => ({}) }) as DOMRect
+    const release = overlays.add(tip)
+    await tick()
+    await tick()
+    release()
+    await tick()
+    await tick()
+    finish(new Uint8Array([137, 80, 78, 71]))
+    await tick()
+    await tick()
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', true)
+    expect(screen.queryByRole('img', { name: 'Istantanea della pagina' })).toBeNull()
+  })
+
+  it('a snapshot that does not come back in time does not keep the page over the overlay', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array>(() => {}))
+    render(BrowserPane, { tab: tab(), active: true })
+    resize?.()
+    await vi.advanceTimersByTimeAsync(10)
+    const menu = document.createElement('div')
+    menu.getBoundingClientRect = () => ({ x: 400, y: 100, width: 200, height: 100, left: 400, top: 100, right: 600, bottom: 200, toJSON: () => ({}) }) as DOMRect
+    const release = overlays.add(menu)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', false)
+    release()
+    vi.useRealTimers()
   })
 
   it('an overlay elsewhere (a menu over the sidebar) leaves the page alone', async () => {

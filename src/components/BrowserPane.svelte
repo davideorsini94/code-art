@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import { tooltip } from '../lib/tooltip'
   import { browserSetBounds, browserSetVisible, browserSnapshot } from '../lib/ipc'
@@ -49,26 +49,34 @@
 
   // istantanea mostrata al posto della pagina mentre è coperta (la vista nativa starebbe sopra all'elemento dell'app)
   let snap = $state<string | null>(null)
+  /** Oltre questo tempo la pagina si nasconde anche senza istantanea: l'elemento dell'app non resta mai sotto. */
+  const SNAP_WAIT = 300
 
-  // la WebView nativa segue il segnaposto ed è visibile solo con la scheda in vista e niente sopra
+  // la WebView nativa segue il segnaposto ed è visibile solo con la scheda in vista e niente sopra. Ogni giro
+  // dell'effetto ha il suo numero: dopo un'attesa, un giro superato da uno più nuovo non tocca più nulla.
   let lastVisible: boolean | null = null
+  let run = 0
   $effect(() => {
     const id = b.id
     if (!id) return
     const { x, y, w, h } = size
     const cover = shown && covered
     const visible = shown && !covered
+    const mine = ++run
     void (async () => {
-      if (cover && !snap) {
-        // prima l'istantanea, poi si nasconde (una vista nascosta darebbe un'immagine vuota)
-        const bytes = await browserSnapshot(id).catch(() => null)
-        if (bytes?.length && covered) snap = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }))
+      if (cover && !untrack(() => snap)) {
+        // prima l'istantanea, poi si nasconde (una vista nascosta darebbe un'immagine vuota); ma non oltre SNAP_WAIT
+        const timeout = new Promise<null>((r) => setTimeout(() => r(null), SNAP_WAIT))
+        const bytes = await Promise.race([browserSnapshot(id).catch(() => null), timeout])
+        if (mine !== run) return
+        if (bytes?.length) snap = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }))
       }
-      if (!cover && snap) {
-        URL.revokeObjectURL(snap)
+      if (!cover && untrack(() => snap)) {
+        URL.revokeObjectURL(untrack(() => snap)!)
         snap = null
       }
       if (visible) await browserSetBounds(id, x, y, w, h).catch(() => {})
+      if (mine !== run) return
       if (visible !== lastVisible) {
         lastVisible = visible
         await browserSetVisible(id, visible).catch(() => {})
