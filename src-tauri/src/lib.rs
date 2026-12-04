@@ -81,10 +81,10 @@ pub fn run() {
             engine.set_titles(titles.clone());
             // browser interno: registro delle schede e strumenti di Claude (server MCP `codeart`)
             let browser_registry = std::sync::Arc::new(browser::registry::Registry::default());
-            engine.set_browser(std::sync::Arc::new(browser::agent::Agent::new(
+            let browser_agent = std::sync::Arc::new(browser::agent::Agent::new(
                 browser::agent::TauriNative { app: app.handle().clone(), registry: browser_registry.clone() },
                 browser_registry.clone(),
-            )));
+            ));
             // soglie dei limiti d'uso: letture da `/usage` (nessun consumo) e dagli eventi della CLI
             let usage_launch = launch.clone();
             let limits = limits::controller::Limits::new(
@@ -99,6 +99,8 @@ pub fn run() {
                 Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)),
             );
             limits.set_ops(std::sync::Arc::new(claude::engine::EngineOps(engine.clone())));
+            // strumenti del server MCP `codeart`: browser interno e soglie dei limiti
+            engine.set_browser(std::sync::Arc::new(limits::tools::AppTools { browser: browser_agent, limits: limits.clone() }));
             engine.set_limits(limits.clone());
             limits.start();
             app.manage(limits);

@@ -1650,7 +1650,7 @@ mod tests {
         wait_until("risposte MCP", || mcp_reply(&env, &sid, "m2").is_some() && mcp_reply(&env, &sid, "m3").is_some());
         let list = mcp_reply(&env, &sid, "m1").unwrap();
         assert_eq!(list["response"]["subtype"], "success");
-        assert_eq!(list["response"]["response"]["mcp_response"]["result"]["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(list["response"]["response"]["mcp_response"]["result"]["tools"].as_array().unwrap().len(), 16);
         let call = mcp_reply(&env, &sid, "m2").unwrap();
         assert_eq!(call["response"]["response"]["mcp_response"]["result"]["content"][0]["text"], "nessuna scheda");
         let calls = browser.calls.lock().unwrap().clone();

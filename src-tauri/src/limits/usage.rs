@@ -145,10 +145,10 @@ pub fn parse_usage(text: &str, now: i64, clock: &dyn Clock) -> Usage {
             five_hour = five_hour.or_else(|| usage_line(rest, "session", now, clock));
         } else if let Some(rest) = line.strip_prefix("Current week (") {
             let Some((label, rest)) = rest.split_once("):") else { continue };
-            if let Some(w) = usage_line(rest, label, now, clock) {
-                if weekly.as_ref().is_none_or(|x| w.pct > x.pct) {
-                    weekly = Some(w);
-                }
+            if let Some(w) = usage_line(rest, label, now, clock)
+                && weekly.as_ref().is_none_or(|x| w.pct > x.pct)
+            {
+                weekly = Some(w);
             }
         }
     }

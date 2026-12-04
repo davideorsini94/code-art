@@ -97,6 +97,23 @@ pub fn tool_definitions() -> Value {
             &[("code", s("JavaScript to evaluate.")), tab],
             &["code"],
         ),
+        tool(
+            "usage_limits",
+            "Current usage of the account's Claude limits (5-hour window and weekly), when they reset, how fresh the reading is, and this conversation's usage rule if any. Check it during long work when a rule is set.",
+            &[],
+            &[],
+        ),
+        tool(
+            "usage_rule_set",
+            "Register the usage rule the user gave for this conversation, e.g. \"work until 80% of the weekly limit, then resume by yourself\". Code Art warns you 5 points before the threshold (wrap up then), pauses the conversation at the threshold, and when the limit resets tells you to resume only if auto_resume is true. Set auto_resume true only if the user said to resume by yourself. Confirm the rule to the user in your reply.",
+            &[
+                ("five_hour_pct", json!({"type": "integer", "minimum": 1, "maximum": 100, "description": "Stop at this % of the 5-hour limit."})),
+                ("weekly_pct", json!({"type": "integer", "minimum": 1, "maximum": 100, "description": "Stop at this % of the weekly limit."})),
+                ("auto_resume", json!({"type": "boolean", "description": "Resume by yourself when the limit resets (only if the user asked)."})),
+            ],
+            &["auto_resume"],
+        ),
+        tool("usage_rule_clear", "Remove this conversation's usage rule (when the user says there is no limit any more).", &[], &[]),
     ])
 }
 
@@ -188,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_has_the_thirteen_browser_tools() {
+    fn tools_list_has_the_browser_and_usage_tools() {
         let r = handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), &ctx(), &ok()).unwrap();
         let tools = r["result"]["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -207,7 +224,10 @@ mod tests {
                 "browser_scroll",
                 "browser_screenshot",
                 "browser_console",
-                "browser_eval"
+                "browser_eval",
+                "usage_limits",
+                "usage_rule_set",
+                "usage_rule_clear"
             ]
         );
         for t in tools {

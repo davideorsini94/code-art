@@ -54,12 +54,17 @@ impl Limits {
     /// Ultima lettura, riletta con `/usage` se più vecchia di `max_age` secondi.
     pub fn usage(&self, max_age: i64) -> Option<Usage> {
         let now = (self.now)();
-        if self.cache.get().is_none_or(|u| now - u.at > max_age) {
-            if let Some(u) = (self.fetch)() {
-                self.cache.put(u);
-            }
+        if self.cache.get().is_none_or(|u| now - u.at > max_age)
+            && let Some(u) = (self.fetch)()
+        {
+            self.cache.put(u);
         }
         self.cache.get()
+    }
+
+    /// Ora del controllore (iniettata nei test).
+    pub fn now(&self) -> Option<i64> {
+        Some((self.now)())
     }
 
     pub fn rule(&self, sid: &str) -> Option<UsageRule> {
@@ -215,10 +220,8 @@ impl Limits {
             }
             due
         };
-        if due {
-            if let Some(u) = (self.fetch)() {
-                return self.on_usage(u);
-            }
+        if due && let Some(u) = (self.fetch)() {
+            return self.on_usage(u);
         }
         for r in rules {
             self.evaluate(&r.session_id, None);
