@@ -1,3 +1,4 @@
+mod browser;
 mod claude;
 /// Pubblico per i test di integrazione (argomenti dei comandi git).
 pub mod git;

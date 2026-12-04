@@ -99,6 +99,9 @@ pub enum ClaudeEvent {
         background: Option<bool>,
         at: Option<String>,
     },
+    /// Messaggio JSON-RPC della CLI per un server MCP «sdk» servito dall'host (`control_request/mcp_message`):
+    /// lo gestisce l'engine (`browser::mcp`), non arriva alla pagina.
+    McpRequest { request_id: String, server: String, message: Value },
     /// Qualunque riga non gestita (o JSON non valido). `label` = `type` o `type/subtype`.
     Unknown { label: String, json: String },
 }
@@ -438,6 +441,10 @@ fn ask_questions(input: &Value) -> Vec<AskQuestion> {
 
 fn parse_control_request(v: &Value, line: &str) -> Vec<ClaudeEvent> {
     let req = v.get("request").unwrap_or(&Value::Null);
+    if req.get("subtype").and_then(Value::as_str) == Some("mcp_message") {
+        let message = req.get("message").cloned().unwrap_or(Value::Null);
+        return vec![ClaudeEvent::McpRequest { request_id: s(v, "request_id"), server: s(req, "server_name"), message }];
+    }
     if req.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
         let sub = req.get("subtype").and_then(Value::as_str).unwrap_or("?");
         return vec![unknown(&format!("control_request/{sub}"), line)];
@@ -507,6 +514,7 @@ mod tests {
             ClaudeEvent::Task { .. } => "task",
             ClaudeEvent::PermissionMode { .. } => "permissionMode",
             ClaudeEvent::UserEcho { .. } => "userEcho",
+            ClaudeEvent::McpRequest { .. } => "mcpRequest",
             ClaudeEvent::Unknown { .. } => "unknown",
         }
     }
@@ -537,6 +545,15 @@ mod tests {
         assert!(!is_error);
         let pct = context_used_pct.expect("simple-turn has iterations and a single model");
         assert!((pct - 3.29).abs() < 0.05, "pct = {pct}"); // (2+27860+5067+4) / 1_000_000
+    }
+
+    #[test]
+    fn mcp_message_requests_become_mcp_requests() {
+        let l = r#"{"type":"control_request","request_id":"m1","request":{"subtype":"mcp_message","server_name":"codeart","message":{"method":"tools/list","jsonrpc":"2.0","id":1}}}"#;
+        assert_eq!(
+            parse_line(l),
+            [ClaudeEvent::McpRequest { request_id: "m1".into(), server: "codeart".into(), message: json!({"method":"tools/list","jsonrpc":"2.0","id":1}) }]
+        );
     }
 
     #[test]
