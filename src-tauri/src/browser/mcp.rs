@@ -93,7 +93,7 @@ pub fn tool_definitions() -> Value {
         ),
         tool(
             "browser_eval",
-            &format!("Run JavaScript in the page for inspection and return the value of the last expression, serialized as JSON.{UNTRUSTED}"),
+            &format!("Run JavaScript in the page (page context) for inspection and return the value of the last expression; return a string, e.g. JSON.stringify(...), for objects.{UNTRUSTED}"),
             &[("code", s("JavaScript to evaluate.")), tab],
             &["code"],
         ),
@@ -136,7 +136,7 @@ pub fn handle(msg: &Value, ctx: &ToolCtx, host: &dyn BrowserHost) -> Option<Valu
 fn content(part: &ToolContent) -> Value {
     match part {
         ToolContent::Text(t) => json!({"type": "text", "text": t}),
-        ToolContent::Png(bytes) => json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(bytes), "mimeType": "image/png"}),
+        ToolContent::Jpeg(bytes) => json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(bytes), "mimeType": "image/jpeg"}),
     }
 }
 
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn tools_call_routes_to_the_host_with_name_and_arguments() {
-        let host = Fake::new(Ok(vec![ToolContent::Text("ok".into()), ToolContent::Png(vec![1, 2, 3])]));
+        let host = Fake::new(Ok(vec![ToolContent::Text("ok".into()), ToolContent::Jpeg(vec![4, 5, 6])]));
         let r = handle(
             &json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"browser_open","arguments":{"url":"https://example.com"}}}),
             &ctx(),
@@ -227,7 +227,10 @@ mod tests {
         .unwrap();
         assert_eq!(*host.calls.lock().unwrap(), [("browser_open".to_string(), json!({"url":"https://example.com"}))]);
         assert_eq!(r["id"], 7);
-        assert_eq!(r["result"]["content"], json!([{"type":"text","text":"ok"},{"type":"image","data":"AQID","mimeType":"image/png"}]));
+        assert_eq!(
+            r["result"]["content"],
+            json!([{"type":"text","text":"ok"},{"type":"image","data":"BAUG","mimeType":"image/jpeg"}])
+        );
         assert_eq!(r["result"]["isError"], false);
     }
 

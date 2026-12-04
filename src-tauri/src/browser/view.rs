@@ -11,6 +11,10 @@ use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, Webview, WebviewUrl, WebviewWindowBuilder};
 
+/// Script degli strumenti di Claude (mondo isolato) e della console (mondo della pagina).
+pub const AGENT_JS: &str = include_str!("js/agent.js");
+const CONSOLE_JS: &str = include_str!("js/console.js");
+
 /// Quanto aspettare il thread principale per una risposta della WKWebView (istantanea, cronologia).
 const NATIVE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -71,6 +75,8 @@ fn configure(app: &AppHandle, registry: &Arc<Registry>, window: &str, builder: W
     let (app_new, reg_new, win_new) = (app.clone(), registry.clone(), window.to_string());
     builder
         .user_agent(&SAFARI_UA)
+        // console della pagina per `browser_console` di Claude
+        .initialization_script(CONSOLE_JS)
         .on_navigation(move |u| allow_browser_navigation(u, dev.as_ref()))
         .on_download(|_, _| false)
         .on_page_load(move |wv, payload| {
@@ -200,8 +206,19 @@ pub fn focus(app: &AppHandle, id: &str) -> Result<(), String> {
     webview(app, id)?.set_focus().map_err(|e| e.to_string())
 }
 
-/// Istantanea PNG della parte visibile della pagina.
+#[derive(Clone, Copy, PartialEq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+}
+
+/// Istantanea PNG della parte visibile della pagina (al posto della pagina sotto una sovrapposizione).
 pub fn snapshot(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
+    snapshot_as(app, id, ImageFormat::Png)
+}
+
+/// Istantanea della parte visibile, nel formato voluto (JPEG per gli screenshot di Claude: molto più leggero).
+pub fn snapshot_as(app: &AppHandle, id: &str, format: ImageFormat) -> Result<Vec<u8>, String> {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
     use objc2_foundation::{NSDictionary, NSError};
     let wv = webview(app, id)?;
@@ -214,7 +231,10 @@ pub fn snapshot(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
             let png = unsafe { img.as_ref() }
                 .and_then(|img| img.TIFFRepresentation())
                 .and_then(|tiff| NSBitmapImageRep::imageRepWithData(&tiff))
-                .and_then(|rep| unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) })
+                .and_then(|rep| {
+                    let kind = if format == ImageFormat::Png { NSBitmapImageFileType::PNG } else { NSBitmapImageFileType::JPEG };
+                    unsafe { rep.representationUsingType_properties(kind, &NSDictionary::new()) }
+                })
                 .map(|data| data.to_vec())
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| "istantanea non riuscita".to_string());
@@ -226,4 +246,74 @@ pub fn snapshot(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
     })
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(NATIVE_TIMEOUT).map_err(|_| "la pagina non risponde".to_string())?
+}
+
+/// Testo del risultato di un JavaScript eseguito dalla WKWebView: le stringhe come sono, il resto come lo descrive
+/// Foundation; un errore con il messaggio dell'eccezione JavaScript se c'è.
+unsafe fn js_result(value: *mut objc2::runtime::AnyObject, err: *mut objc2_foundation::NSError) -> Result<String, String> {
+    use objc2_foundation::NSString;
+    if let Some(err) = unsafe { err.as_ref() } {
+        let info = err.userInfo();
+        let message = info
+            .objectForKey(&NSString::from_str("WKJavaScriptExceptionMessage"))
+            .and_then(|m| m.downcast::<NSString>().ok())
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| err.localizedDescription().to_string());
+        return Err(message.strip_prefix("Error: ").unwrap_or(&message).to_string());
+    }
+    let Some(value) = (unsafe { value.as_ref() }) else { return Ok("undefined".into()) };
+    if let Some(s) = value.downcast_ref::<NSString>() {
+        return Ok(s.to_string());
+    }
+    let description: objc2::rc::Retained<NSString> = unsafe { objc2::msg_send![value, description] };
+    Ok(description.to_string())
+}
+
+/// Esegue JavaScript nella WKWebView `id` e ne aspetta il risultato. `isolated`: nel mondo «codeart» con
+/// `callAsyncJavaScript` (corpo di funzione, `await` ammesso); altrimenti nel mondo della pagina con
+/// `evaluateJavaScript` (valore dell'ultima espressione).
+fn run_js(app: &AppHandle, id: &str, code: String, isolated: bool) -> Result<String, String> {
+    use objc2_foundation::NSString;
+    use objc2_web_kit::WKContentWorld;
+    let wv = webview(app, id)?;
+    let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    wv.with_webview(move |pv| {
+        // SAFETY: come in `on_wkwebview`; la closure gira nel thread principale
+        let wk = unsafe { &*(pv.inner() as *const objc2_web_kit::WKWebView) };
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            let _ = tx.send(Err("non nel thread principale".into()));
+            return;
+        };
+        let tx = std::sync::Mutex::new(Some(tx));
+        let done = block2::RcBlock::new(move |value: *mut objc2::runtime::AnyObject, err: *mut objc2_foundation::NSError| {
+            let r = unsafe { js_result(value, err) };
+            if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
+                let _ = tx.send(r);
+            }
+        });
+        let source = NSString::from_str(&code);
+        unsafe {
+            if isolated {
+                let world = WKContentWorld::worldWithName(&NSString::from_str("codeart"), mtm);
+                wk.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(&source, None, None, &world, Some(&done));
+            } else {
+                wk.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&source, None, &WKContentWorld::pageWorld(mtm), Some(&done));
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(NATIVE_TIMEOUT).map_err(|_| "la pagina non ha risposto entro 10 secondi".to_string())?
+}
+
+/// `__codeart.<op>(args)` di `js/agent.js` nel mondo isolato (lo script si installa una volta per documento).
+pub fn eval_agent(app: &AppHandle, id: &str, op: &str, args: &serde_json::Value) -> Result<String, String> {
+    let op = serde_json::to_string(op).map_err(|e| e.to_string())?;
+    let args = serde_json::to_string(args).map_err(|e| e.to_string())?;
+    let code = format!("{AGENT_JS}\nconst __r = await globalThis.__codeart[{op}]({args});\nreturn typeof __r === 'string' ? __r : JSON.stringify(__r);");
+    run_js(app, id, code, true)
+}
+
+/// JavaScript nel mondo della pagina (`browser_eval`, console).
+pub fn eval_page(app: &AppHandle, id: &str, code: &str) -> Result<String, String> {
+    run_js(app, id, code.to_string(), false)
 }

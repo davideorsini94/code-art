@@ -139,7 +139,7 @@ mod tests {
         let r = Registry::default();
         let a = r.create("proj-1", "https://a.example/");
         let b = r.create("proj-2", "https://b.example/");
-        assert_eq!(r.tabs("proj-1").iter().map(|t| t.id.clone()).collect::<Vec<_>>(), [a.id.clone()]);
+        assert_eq!(r.tabs("proj-1").iter().map(|t| t.id.clone()).collect::<Vec<_>>(), vec![a.id.clone()]);
         assert_eq!(r.owner(&b.id).as_deref(), Some("proj-2"));
         assert!(r.close("proj-1", &b.id).is_err(), "una finestra non chiude le schede di un'altra");
         assert!(r.activate("proj-1", Some(&b.id)).is_err());

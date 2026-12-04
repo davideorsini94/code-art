@@ -77,8 +77,14 @@ pub fn run() {
                 std::sync::Arc::new(claude::titles::ClaudeRunner::new(launch)),
             );
             engine.set_titles(titles.clone());
+            // browser interno: registro delle schede e strumenti di Claude (server MCP `codeart`)
+            let browser_registry = std::sync::Arc::new(browser::registry::Registry::default());
+            engine.set_browser(std::sync::Arc::new(browser::agent::Agent::new(
+                browser::agent::TauriNative { app: app.handle().clone(), registry: browser_registry.clone() },
+                browser_registry.clone(),
+            )));
             app.manage(engine);
-            app.manage(std::sync::Arc::new(browser::registry::Registry::default()));
+            app.manage(browser_registry);
             app.manage(titles);
             app.manage(store.clone());
             app.manage(life.clone());

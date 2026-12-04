@@ -14,7 +14,8 @@ pub struct ToolCtx {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToolContent {
     Text(String),
-    Png(Vec<u8>),
+    /// Screenshot: JPEG, molto più leggero di un PNG di una pagina su schermo Retina.
+    Jpeg(Vec<u8>),
 }
 
 pub trait BrowserHost: Send + Sync + 'static {
