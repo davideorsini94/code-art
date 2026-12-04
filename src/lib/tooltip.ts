@@ -1,3 +1,5 @@
+import { overlays } from './browser/overlay.svelte'
+
 /**
  * Tooltip dell'interfaccia: un'unica azione Svelte `use:tooltip={'Testo'}` o `use:tooltip={{ text, shortcut?, placement? }}`.
  *
@@ -110,6 +112,8 @@ function container(): HTMLDivElement {
   keyEl.className = 'tt-key'
   box.append(textEl, keyEl)
   document.body.appendChild(box)
+  // il suggerimento può cadere sopra la pagina del browser interno (vista nativa): la scheda lo sa e si fa da parte
+  overlays.add(box)
   return box
 }
 
@@ -144,6 +148,7 @@ function show(node: Element) {
   if (!node.isConnected || !entries.has(node)) return
   current = node
   render(node)
+  overlays.touch()
   observer ??= new MutationObserver(() => {
     if (current && !current.isConnected) hide()
   })
@@ -159,6 +164,7 @@ function hide() {
   viaFocus = false
   observer?.disconnect()
   if (box) box.style.display = 'none'
+  overlays.touch()
   lastHiddenAt = Date.now()
 }
 

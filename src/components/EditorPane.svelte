@@ -14,6 +14,7 @@
   import { LANG_LABEL, languageForPath } from '../lib/lsp/languages'
   import InfoToast from './InfoToast.svelte'
   import QueryTab from './db/QueryTab.svelte'
+  import BrowserPane from './BrowserPane.svelte'
   import { db } from '../lib/stores/db.svelte'
   import { parseConflicts, resolveEdit, type Conflict, type Pick } from '../lib/conflicts'
 
@@ -38,7 +39,7 @@
   const active = $derived(editor.activeTab)
   // cartella non fidata: editor in sola lettura, niente salvataggio (il core rifiuta comunque)
   const readOnly = $derived(projectStore.untrusted.length > 0)
-  const isTextTab = (t: Tab) => !t.query && !t.diff && (t.viewer === 'text' || t.viewer === 'markdown') && !t.error
+  const isTextTab = (t: Tab) => !t.query && !t.browser && !t.diff && (t.viewer === 'text' || t.viewer === 'markdown') && !t.error
   // markdown: Anteprima (predefinita), Modifica o Affiancate; ricordato per file
   const mdActive = $derived(active && active.viewer === 'markdown' && !active.error && !active.diff ? active : undefined)
   const mdMode = $derived<MarkdownMode>(mdActive ? editor.modeOf(mdActive.path) : 'edit')
@@ -411,10 +412,10 @@
 <div class="pane">
   <div class="tabs" role="tablist">
     {#each editor.tabs as t (t.id)}
-      <div class="tab" class:on={t.key === editor.active} role="tab" use:tooltip={t.query ? `${db.connections.find((c) => c.id === t.query!.connectionId)?.name ?? 'Connessione'} · ${t.name}` : t.remote ? `${ssh.servers.find((x) => x.id === t.remote!.serverId)?.name ?? 'server'}:${t.path}` : t.diff ? `Modifiche: ${relativeToFolders(t.path, projectStore.project?.folders ?? [])}` : relativeToFolders(t.path, projectStore.project?.folders ?? [])} aria-selected={t.key === editor.active} tabindex="0"
+      <div class="tab" class:on={t.key === editor.active} role="tab" use:tooltip={t.browser ? t.browser.url || 'Nuova scheda del browser' : t.query ? `${db.connections.find((c) => c.id === t.query!.connectionId)?.name ?? 'Connessione'} · ${t.name}` : t.remote ? `${ssh.servers.find((x) => x.id === t.remote!.serverId)?.name ?? 'server'}:${t.path}` : t.diff ? `Modifiche: ${relativeToFolders(t.path, projectStore.project?.folders ?? [])}` : relativeToFolders(t.path, projectStore.project?.folders ?? [])} aria-selected={t.key === editor.active} tabindex="0"
         onclick={() => (editor.active = t.key)} onkeydown={(e) => e.key === 'Enter' && (editor.active = t.key)}
         onauxclick={(e) => { if (e.button === 1) { e.preventDefault(); editor.requestClose(t.key) } }}>
-        {#if t.query}<span class="ticon"><Icon name="database" size={14} /></span>{:else if !t.diff}{@const spec = iconFor(t.name, false, false)}<span class="ticon"><FileIcon id={spec.id} dim={spec.dim} size={14} /></span>{/if}
+        {#if t.browser}<span class="ticon"><Icon name="globe" size={14} /></span>{:else if t.query}<span class="ticon"><Icon name="database" size={14} /></span>{:else if !t.diff}{@const spec = iconFor(t.name, false, false)}<span class="ticon"><FileIcon id={spec.id} dim={spec.dim} size={14} /></span>{/if}
         <span class="tname">{t.name}</span>
         {#if t.dirty}<span class="dot" role="img" use:tooltip={{ text: 'Modifiche non salvate', shortcut: '⌘S' }}></span>{/if}
         <button class="x" aria-label="Chiudi {t.name}" use:tooltip={'Chiudi scheda'} onclick={(e) => { e.stopPropagation(); editor.requestClose(t.key) }}><Icon name="x" size={14} /></button>
@@ -484,14 +485,18 @@
     {#each editor.tabs.filter((t) => t.query) as t (t.id)}
       <div class="qwrap" class:hidden={t.key !== editor.active}><QueryTab tab={t} /></div>
     {/each}
+    <!-- schede browser: sempre montate (la pagina vive nel core), visibili solo se in vista -->
+    {#each editor.tabs.filter((t) => t.browser) as t (t.id)}
+      <BrowserPane tab={t} active={t.key === editor.active} />
+    {/each}
     {#if editor.tabs.length === 0}
       <p class="empty">Apri un file dall'albero</p>
     {:else if showBinary && active}
       {#await import('./BinaryPanel.svelte') then m}
         {#key active.id}<m.default path={active.path} name={active.name} />{/key}
       {/await}
-    {:else if active?.query}
-      <!-- scheda query: disegnata sopra, sempre montata per non perdere risultati -->
+    {:else if active?.query || active?.browser}
+      <!-- scheda query o browser: disegnata sopra, sempre montata -->
     {:else if active?.error === 'forbidden'}
       <p class="empty">Percorso fuori dal progetto</p>
     {:else if active?.error === 'remote_preview'}

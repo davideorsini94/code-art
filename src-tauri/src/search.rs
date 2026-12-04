@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, Webview};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::store::Store;
@@ -309,7 +309,7 @@ fn validate(q: &SearchQuery) -> Result<(), String> {
 /// Avvia una ricerca nelle cartelle del progetto della finestra chiamante e restituisce il suo id; la precedente
 /// della stessa finestra viene annullata. Risultati su `search:hits`, fine su `search:done`.
 #[tauri::command]
-pub fn search_start(app: AppHandle, window: WebviewWindow, store: State<'_, Store>, searches: State<'_, Searches>, query: SearchQuery) -> Result<u64, String> {
+pub fn search_start(app: AppHandle, window: Webview, store: State<'_, Store>, searches: State<'_, Searches>, query: SearchQuery) -> Result<u64, String> {
     validate(&query)?;
     let project_id = crate::projects::window_project_id(&window)?;
     let roots = crate::fs_tree::roots_of(&window, &store).map_err(|e| e.message)?;
@@ -336,7 +336,7 @@ pub fn search_start(app: AppHandle, window: WebviewWindow, store: State<'_, Stor
 
 /// Annulla la ricerca `id` se è quella attiva della finestra chiamante.
 #[tauri::command]
-pub fn search_cancel(window: WebviewWindow, searches: State<'_, Searches>, id: u64) -> Result<(), String> {
+pub fn search_cancel(window: Webview, searches: State<'_, Searches>, id: u64) -> Result<(), String> {
     let project_id = crate::projects::window_project_id(&window)?;
     if let Some((cur, flag)) = crate::lock(&searches.active).get(&project_id)
         && *cur == id
@@ -450,7 +450,7 @@ pub fn replace_in_files(paths: &[PathBuf], q: &SearchQuery, replacement: &str, c
 #[tauri::command]
 pub async fn search_replace(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     store: State<'_, Store>,
     query: SearchQuery,
     replacement: String,
@@ -477,7 +477,7 @@ pub async fn search_replace(
                 .title("Sostituire nel progetto?")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(BTN_CANCEL.into(), BTN_REPLACE.into()))
-                .parent(&win)
+                .parent(&win.window())
                 .blocking_show_with_result();
             matches!(answer, MessageDialogResult::Custom(l) if l == BTN_REPLACE)
         };

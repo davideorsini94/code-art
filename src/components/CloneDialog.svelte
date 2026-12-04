@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import Icon from './Icon.svelte'
   import { tick } from 'svelte'
   import { tooltip } from '../lib/tooltip'
@@ -75,7 +76,7 @@
 
 {#if github.cloneOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="scrim" data-no-tooltip="sfondo: un clic fuori dalla finestra la chiude" onclick={close}></div>
+  <div use:overlay class="scrim" data-no-tooltip="sfondo: un clic fuori dalla finestra la chiude" onclick={close}></div>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     class="dialog"

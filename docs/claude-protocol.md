@@ -405,6 +405,36 @@ Se il turno viene interrotto mentre una richiesta è pendente, la CLI invia:
 
 L'host deve chiudere il dialogo corrispondente e **non** rispondere più a quel `request_id` (`control-misc.jsonl`).
 
+### 5.6 Server MCP dell'host (strumenti del browser interno)
+
+Verificato con la CLI 2.1.335 (2026-12-04), account reale, `--no-session-persistence`. Con
+
+```
+--mcp-config '{"mcpServers":{"codeart":{"type":"sdk","name":"codeart"}}}'
+```
+
+la CLI tratta `codeart` come un server MCP «sdk» servito dall'host: ogni messaggio JSON-RPC passa sullo
+stesso stdin/stdout della conversazione.
+
+- CLI → host: `{"type":"control_request","request_id":R,"request":{"subtype":"mcp_message","server_name":"codeart","message":<JSON-RPC>}}`.
+  All'avvio, prima ancora del primo messaggio utente: `initialize` (con `id`, `protocolVersion` es.
+  `2025-11-25`), `notifications/initialized` (senza `id`), `tools/list`. Poi un `tools/call` per ogni uso
+  (`params`: `name`, `arguments`, `_meta` con `claudecode/toolUseId` e `progressToken`).
+- Host → CLI: `{"type":"control_response","response":{"subtype":"success","request_id":R,"response":{"mcp_response":<JSON-RPC>}}}`.
+  Alle notifiche si risponde comunque, con `mcp_response` = `{"jsonrpc":"2.0","result":{}}`.
+- In `system/init`: `tools` contiene `mcp__codeart__browser_tabs` ecc.; `mcp_servers` contiene
+  `{"name":"codeart","status":"connected","source":"sdk"}` accanto ai server dell'utente (che restano: niente
+  `--strict-mcp-config`).
+- Gli strumenti MCP sono **differiti**: il modello prima chiama `ToolSearch` con
+  `select:mcp__codeart__browser_tabs`, poi lo strumento.
+- Il permesso passa dal solito `can_use_tool` (§5.1), con in più `mcp_server: {"name":"codeart","source":"sdk"}`,
+  `display_name` (es. `"Browser Tabs"`) e `permission_suggestions` con una regola `addRules` per lo strumento.
+  Solo dopo il consenso arriva il `tools/call`.
+- Il risultato di `tools/call` (`{"content":[{"type":"text",…}|{"type":"image","data":…,"mimeType":"image/png"}],"isError":bool}`)
+  torna al modello come `tool_result` della riga `user`.
+- In Code Art: `ClaudeEvent::McpRequest` (non inoltrato alla pagina), risposta da `browser::mcp::handle` su un
+  thread proprio (`Engine::serve_mcp`); un `server_name` diverso da `codeart` riceve la risposta `unsupported`.
+
 ---
 
 ## 6. Todo (Task tools)

@@ -185,6 +185,9 @@ struct Inner {
     /// Messaggio riscritto: al prossimo avvio la sessione si riprende solo fino a questa riga
     /// (`--resume-session-at`), una volta sola.
     resume_at: Mutex<HashMap<String, String>>,
+    /// Browser interno per gli strumenti del server MCP `codeart` (impostato una volta all'avvio dell'app; senza,
+    /// ogni strumento risponde con un errore).
+    browser: OnceLock<Arc<dyn crate::browser::host::BrowserHost>>,
 }
 
 /// Segna una sessione "in eliminazione" finché vive; si toglie da sola a ogni uscita.
@@ -222,6 +225,7 @@ impl Engine {
             interrupted: Mutex::new(interrupted),
             deleting: Mutex::new(HashSet::new()),
             resume_at: Mutex::new(HashMap::new()),
+            browser: OnceLock::new(),
         });
         Engine(inner)
     }
@@ -235,6 +239,11 @@ impl Engine {
     /// Coda di titolazione (impostata una volta all'avvio dell'app): a fine turno decide se ritolare.
     pub fn set_titles(&self, q: super::titles::TitleQueue) {
         let _ = self.0.titles.set(q);
+    }
+
+    /// Browser interno che esegue gli strumenti `mcp__codeart__browser_*` (impostato una volta all'avvio dell'app).
+    pub fn set_browser(&self, b: Arc<dyn crate::browser::host::BrowserHost>) {
+        let _ = self.0.browser.set(b);
     }
 
     fn claude_path(&self) -> Option<PathBuf> {
@@ -885,6 +894,8 @@ impl Engine {
         for f in project.folders.iter().filter(|f| **f != row.cwd) {
             args.extend(["--add-dir".into(), f.clone()]);
         }
+        // server MCP dell'host (strumenti del browser interno), in aggiunta a quelli dell'utente
+        args.extend(["--mcp-config".into(), crate::browser::mcp::mcp_config_arg()]);
         let mut cmd = Command::new(&claude);
         // sessione propria: `stop` può uccidere anche i discendenti (server MCP, strumenti)
         super::locate::in_new_session(&mut cmd);
@@ -1006,6 +1017,10 @@ impl Engine {
 
     fn handle_line(&self, session_id: &str, conv: &Arc<Conv>, line: &str) {
         for mut ev in parse_line(line) {
+            if let ClaudeEvent::McpRequest { request_id, server, message } = ev {
+                self.serve_mcp(session_id, conv, request_id, &server, message);
+                continue;
+            }
             if let ClaudeEvent::Unknown { label, json } = &mut ev {
                 // richiesta della CLI che l'host non gestisce (solo `can_use_tool` lo è): risposta d'errore, così il
                 // turno non resta ad aspettare (docs/claude-protocol.md §5)
@@ -1062,6 +1077,26 @@ impl Engine {
                 self.0.titles.get().inspect(|q| q.enqueue_if_due(session_id));
             }
         }
+    }
+
+    /// Risponde a un messaggio della CLI per il server MCP dell'host. Su un thread proprio: uno strumento del
+    /// browser può metterci secondi, e intanto la lettura dello stdout deve continuare.
+    fn serve_mcp(&self, session_id: &str, conv: &Arc<Conv>, request_id: String, server: &str, message: Value) {
+        if server != crate::browser::mcp::MCP_SERVER {
+            let _ = write_line(conv, &unsupported_response(&request_id));
+            return;
+        }
+        let ctx = crate::browser::host::ToolCtx { project_id: conv.project_id.clone(), session_id: session_id.to_string() };
+        let host = self.0.browser.get().cloned().unwrap_or_else(|| Arc::new(crate::browser::host::NoBrowser));
+        let conv = conv.clone();
+        std::thread::spawn(move || {
+            // le notifiche non hanno risposta JSON-RPC, ma la `control_request` ne vuole comunque una
+            let reply = crate::browser::mcp::handle(&message, &ctx, host.as_ref()).unwrap_or_else(|| json!({"jsonrpc": "2.0", "result": {}}));
+            let _ = write_line(
+                &conv,
+                &json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": {"mcp_response": reply}}}),
+            );
+        });
     }
 
     /// Metadati della conversazione portati dagli eventi: modello e modalità (`Init`, `system/status`),
@@ -1501,6 +1536,68 @@ mod tests {
         env.engine.mark_viewed("p1", &sid).unwrap();
         assert_eq!(status(&env, &sid), "idle");
         assert!(env.engine.mark_viewed("p2", &sid).is_err());
+    }
+
+    /// Browser finto per i test del server MCP: registra le chiamate, può metterci un po' a rispondere.
+    struct FakeBrowser {
+        calls: Mutex<Vec<(crate::browser::host::ToolCtx, String)>>,
+        delay: Duration,
+    }
+    impl crate::browser::host::BrowserHost for FakeBrowser {
+        fn call(&self, ctx: &crate::browser::host::ToolCtx, tool: &str, _args: &Value) -> std::result::Result<Vec<crate::browser::host::ToolContent>, String> {
+            std::thread::sleep(self.delay);
+            self.calls.lock().unwrap().push((ctx.clone(), tool.to_string()));
+            Ok(vec![crate::browser::host::ToolContent::Text("nessuna scheda".into())])
+        }
+    }
+
+    fn mcp_reply(env: &Env, sid: &str, request_id: &str) -> Option<Value> {
+        stdin_lines(env, sid).into_iter().find(|l| l["type"] == "control_response" && l["response"]["request_id"] == request_id)
+    }
+
+    #[test]
+    fn the_cli_gets_the_codeart_mcp_server_on_top_of_the_users_own() {
+        let env = setup(&[]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        wait_until("argomenti", || read(&env.out.join(format!("{sid}.args"))).contains("--permission-mode"));
+        let args = read(&env.out.join(format!("{sid}.args")));
+        assert!(args.contains(&format!("--mcp-config\n{}\n", crate::browser::mcp::mcp_config_arg())), "{args}");
+        assert!(!args.contains("--strict-mcp-config"), "{args}");
+    }
+
+    #[test]
+    fn mcp_messages_from_the_cli_are_answered_by_the_browser_server() {
+        let fx = fixture("mcp-tools");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        let browser = Arc::new(FakeBrowser { calls: Mutex::new(vec![]), delay: Duration::ZERO });
+        env.engine.set_browser(browser.clone());
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.send("p1", &sid, "ciao", &[]).unwrap();
+        wait_until("risposte MCP", || mcp_reply(&env, &sid, "m2").is_some() && mcp_reply(&env, &sid, "m3").is_some());
+        let list = mcp_reply(&env, &sid, "m1").unwrap();
+        assert_eq!(list["response"]["subtype"], "success");
+        assert_eq!(list["response"]["response"]["mcp_response"]["result"]["tools"].as_array().unwrap().len(), 13);
+        let call = mcp_reply(&env, &sid, "m2").unwrap();
+        assert_eq!(call["response"]["response"]["mcp_response"]["result"]["content"][0]["text"], "nessuna scheda");
+        let calls = browser.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].0.project_id.as_str(), calls[0].0.session_id.as_str(), calls[0].1.as_str()), ("p1", sid.as_str(), "browser_tabs"));
+        // un server che l'host non conosce: errore, come le altre richieste non gestite
+        assert_eq!(mcp_reply(&env, &sid, "m3").unwrap()["response"]["subtype"], "error");
+        // le richieste MCP non arrivano alla pagina
+        assert!(env.sink.events(&sid).iter().all(|e| e["kind"] != "unknown" && e["kind"] != "mcpRequest"), "{:?}", env.sink.events(&sid));
+    }
+
+    #[test]
+    fn a_slow_browser_tool_does_not_hold_up_the_conversation() {
+        let fx = fixture("mcp-tools");
+        let env = setup(&[("FAKE_CLAUDE_FIXTURE", &fx)]);
+        env.engine.set_browser(Arc::new(FakeBrowser { calls: Mutex::new(vec![]), delay: Duration::from_millis(800) }));
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.send("p1", &sid, "ciao", &[]).unwrap();
+        wait_until("testo dopo la richiesta", || env.sink.has_kind(&sid, "textDelta"));
+        assert!(mcp_reply(&env, &sid, "m2").is_none(), "la lettura non ha aspettato lo strumento");
+        wait_until("risposta allo strumento lento", || mcp_reply(&env, &sid, "m2").is_some());
     }
 
     #[test]

@@ -3,7 +3,7 @@ use crate::store::{Project, Result, Store};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, State, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, TitleBarStyle, WebviewUrl, Webview, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
 pub const PROJECT_PREFIX: &str = "proj-";
@@ -150,7 +150,7 @@ pub fn allow_navigation(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool 
 
 /// Il titolo nativo resta impostato (Mission Control, menu Finestra, Dock) ma non va disegnato
 /// nella barra: lo disegna già `Titlebar.svelte`.
-fn build_window(app: &AppHandle, label: &str, title: &str) -> tauri::Result<WebviewWindow> {
+fn build_window(app: &AppHandle, label: &str, title: &str) -> tauri::Result<tauri::WebviewWindow> {
     let dev_url = if cfg!(debug_assertions) { app.config().build.dev_url.clone() } else { None };
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .on_navigation(move |url| allow_navigation(url, dev_url.as_ref()))
@@ -172,7 +172,7 @@ pub fn show_project_window(app: &AppHandle, project: &Project) -> Result<()> {
 
 /// Finestre di progetto aperte, esclusa `except`.
 fn other_project_windows(app: &AppHandle, except: &str) -> bool {
-    app.webview_windows().keys().any(|l| l.starts_with(PROJECT_PREFIX) && l != except)
+    app.windows().keys().any(|l| l.starts_with(PROJECT_PREFIX) && l != except)
 }
 
 /// `new_session`: aprire un progetto senza altre finestre di progetto aperte fa ripartire la sessione (i progetti
@@ -180,7 +180,7 @@ fn other_project_windows(app: &AppHandle, except: &str) -> bool {
 fn open_project_window(app: &AppHandle, project: &Project, new_session: bool) -> Result<()> {
     let store = app.state::<Store>();
     let label = window_label(&project.id);
-    if let Some(w) = app.get_webview_window(&label) {
+    if let Some(w) = app.get_window(&label) {
         let _ = w.unminimize();
         w.set_focus().map_err(|e| e.to_string())?;
     } else {
@@ -191,7 +191,7 @@ fn open_project_window(app: &AppHandle, project: &Project, new_session: bool) ->
     }
     store.set_open_flag(&project.id, true)?;
     start_watchers(app, project);
-    if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
+    if let Some(w) = app.get_window(WELCOME_LABEL) {
         let _ = w.close();
     }
     let _ = rebuild_menu(app);
@@ -211,7 +211,7 @@ pub fn start_watchers(app: &AppHandle, project: &Project) {
         let project = app.state::<Store>().get_project(&project.id).ok().flatten().unwrap_or(project);
         crate::fs_tree::watch_project(&app, &project);
         crate::claude::sessions::watch_project(&app, &project);
-        if app.get_webview_window(&window_label(&project.id)).is_none() {
+        if app.get_window(&window_label(&project.id)).is_none() {
             crate::fs_tree::unwatch_project(&app, &project.id);
             crate::claude::sessions::unwatch_project(&app, &project.id);
         }
@@ -219,7 +219,7 @@ pub fn start_watchers(app: &AppHandle, project: &Project) {
 }
 
 pub fn show_welcome_window(app: &AppHandle) -> Result<()> {
-    if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
+    if let Some(w) = app.get_window(WELCOME_LABEL) {
         w.set_focus().map_err(|e| e.to_string())?;
     } else {
         build_window(app, WELCOME_LABEL, "Code Art").map_err(|e| e.to_string())?;
@@ -270,6 +270,8 @@ pub fn on_window_destroyed(app: &AppHandle, label: &str) {
         app.state::<std::sync::Arc<crate::lsp::Lsp>>().stop_project(id);
     }
     app.state::<crate::pty::Ptys>().kill_owner(label);
+    // le WebView del browser muoiono con la finestra: via anche dal registro
+    app.state::<std::sync::Arc<crate::browser::registry::Registry>>().close_window(label);
     app.state::<std::sync::Arc<crate::lifecycle::Lifecycle>>().window_gone(label);
     let quitting = app.state::<Quitting>().0.load(Ordering::SeqCst);
     let others_open = other_project_windows(app, label);
@@ -300,25 +302,25 @@ pub(crate) fn open_path(app: &AppHandle, path: &str) -> Result<Project> {
 
 /// Selettore nativo come foglio della finestra, aperto dal core: il percorso non arriva mai dalla WebView.
 /// La cartella scelta diventa fidata. `None` = annullato.
-async fn pick_folder_for(app: &AppHandle, window: &WebviewWindow, title: &str) -> Result<Option<String>> {
+async fn pick_folder_for(app: &AppHandle, window: &Webview, title: &str) -> Result<Option<String>> {
     let Some(path) = pick_folder(app, window, title).await? else { return Ok(None) };
     crate::trust::mark_trusted(&app.state::<Store>(), &path)?;
     Ok(Some(path))
 }
 
 /// Selettore nativo di cartella come foglio della finestra, senza concedere fiducia. `None` = annullato.
-pub(crate) async fn pick_folder(app: &AppHandle, window: &WebviewWindow, title: &str) -> Result<Option<String>> {
+pub(crate) async fn pick_folder(app: &AppHandle, window: &Webview, title: &str) -> Result<Option<String>> {
     pick_folder_in(app, window, title, None).await
 }
 
 /// Come `pick_folder`, partendo da `start` se indicata.
 pub(crate) async fn pick_folder_in(
     app: &AppHandle,
-    window: &WebviewWindow,
+    window: &Webview,
     title: &str,
     start: Option<std::path::PathBuf>,
 ) -> Result<Option<String>> {
-    let mut dialog = app.dialog().file().set_title(title).set_parent(window);
+    let mut dialog = app.dialog().file().set_title(title).set_parent(&window.window());
     if let Some(dir) = start {
         dialog = dialog.set_directory(dir);
     }
@@ -334,12 +336,12 @@ pub fn project_id_of_label(label: &str) -> Option<&str> {
 }
 
 /// Progetto della finestra chiamante (dall'etichetta, mai da un argomento). Unico punto usato dai comandi.
-pub(crate) fn window_project_id(window: &WebviewWindow) -> Result<String> {
+pub(crate) fn window_project_id(window: &Webview) -> Result<String> {
     project_id_of_label(window.label()).map(String::from).ok_or_else(|| "questa finestra non è un progetto".into())
 }
 
 /// Progetto della finestra chiamante.
-pub(crate) fn window_project(window: &WebviewWindow, store: &Store) -> Result<Project> {
+pub(crate) fn window_project(window: &Webview, store: &Store) -> Result<Project> {
     must_get(store, &window_project_id(window)?)
 }
 
@@ -390,18 +392,49 @@ pub fn rebuild_menu(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::select_all(app, Some("Seleziona tutto"))?,
         ],
     )?;
+    // scorciatoie dell'app anche con la tastiera dentro una pagina del browser interno: lì i `keydown` non arrivano
+    // alla pagina dell'app, mentre i tasti non gestiti dalla pagina web passano al menu (`on_menu_event` → `menu:key`)
+    let view = Submenu::with_id(app, "view", "Vista", true)?;
+    for (title, id, accel) in MENU_KEYS {
+        view.append(&MenuItem::with_id(app, format!("key:{id}"), *title, true, Some(*accel))?)?;
+    }
     let window = Submenu::with_items(
         app,
         "Finestra",
         true,
         &[&PredefinedMenuItem::minimize(app, Some("Riduci a icona"))?],
     )?;
-    app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])?)?;
     Ok(())
 }
 
+/// Voci del menu «Vista»: titolo, nome passato alla pagina (`src/lib/menukeys.ts`), scorciatoia.
+const MENU_KEYS: &[(&str, &str, &str)] = &[
+    ("Apri file…", "palette-files", "CmdOrCtrl+P"),
+    ("Comandi…", "palette-commands", "CmdOrCtrl+Shift+P"),
+    ("Cerca ovunque…", "palette-all", "CmdOrCtrl+K"),
+    ("Nuova scheda browser", "browser-new", "CmdOrCtrl+T"),
+    ("Barra dell'indirizzo", "browser-address", "CmdOrCtrl+L"),
+];
+
+/// Nome della scorciatoia di una voce del menu «Vista» (`key:<nome>`), solo se è tra quelle note.
+fn menu_key(id: &str) -> Option<&'static str> {
+    let name = id.strip_prefix("key:")?;
+    MENU_KEYS.iter().find(|(_, k, _)| *k == name).map(|(_, k, _)| *k)
+}
+
 pub fn on_menu_event(app: &AppHandle, id: &str) {
-    if id == "quit" {
+    if let Some(key) = menu_key(id) {
+        // alla finestra di progetto in primo piano; prima la tastiera torna alla pagina dell'app (era nella pagina web)
+        if let Some(win) = app.windows().into_values().find(|w| w.is_focused().unwrap_or(false)) {
+            if let Some(pid) = project_id_of_label(win.label()) {
+                if let Some(main) = app.get_webview(win.label()) {
+                    let _ = main.set_focus();
+                }
+                emit_to_project(app, pid, "menu:key", key);
+            }
+        }
+    } else if id == "quit" {
         crate::lifecycle::request_quit(app);
     } else if id == "open_folder" {
         pick_and_open(app);
@@ -417,21 +450,21 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
 // chiamante, le cartelle nuove arrivano solo dal selettore nativo.
 
 #[tauri::command]
-pub fn project_current(window: WebviewWindow, store: State<Store>) -> Result<Project> {
+pub fn project_current(window: Webview, store: State<Store>) -> Result<Project> {
     window_project(&window, &store)
 }
 
 #[tauri::command]
-pub fn project_rename(app: AppHandle, window: WebviewWindow, store: State<Store>, name: String) -> Result<Project> {
+pub fn project_rename(app: AppHandle, window: Webview, store: State<Store>, name: String) -> Result<Project> {
     let p = rename(&store, &window_project_id(&window)?, &name)?;
-    let _ = window.set_title(&p.name);
+    let _ = window.window().set_title(&p.name);
     let _ = rebuild_menu(&app);
     Ok(p)
 }
 
 /// Aggiunge al progetto della finestra una cartella scelta con il selettore nativo. `None` = annullato.
 #[tauri::command]
-pub async fn project_pick_and_add_folder(app: AppHandle, window: WebviewWindow) -> Result<Option<Project>> {
+pub async fn project_pick_and_add_folder(app: AppHandle, window: Webview) -> Result<Option<Project>> {
     let id = window_project_id(&window)?;
     let Some(path) = pick_folder_for(&app, &window, "Aggiungi cartella al progetto").await? else { return Ok(None) };
     let p = add_folder(&app.state::<Store>(), &id, &path)?;
@@ -441,7 +474,7 @@ pub async fn project_pick_and_add_folder(app: AppHandle, window: WebviewWindow) 
 
 /// Sostituisce la cartella `old` del progetto della finestra con una scelta dal selettore nativo. `None` = annullato.
 #[tauri::command]
-pub async fn project_pick_relocate(app: AppHandle, window: WebviewWindow, old: String) -> Result<Option<Project>> {
+pub async fn project_pick_relocate(app: AppHandle, window: Webview, old: String) -> Result<Option<Project>> {
     let id = window_project_id(&window)?;
     if !must_get(&app.state::<Store>(), &id)?.folders.contains(&normalize(&old)) {
         return Err("cartella non trovata nel progetto".into());
@@ -458,7 +491,7 @@ pub(crate) async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T> + 
 }
 
 #[tauri::command]
-pub async fn project_missing_folders(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>> {
+pub async fn project_missing_folders(app: AppHandle, window: Webview) -> Result<Vec<String>> {
     let id = window_project_id(&window)?;
     off_main(move || missing_folders(&app.state::<Store>(), &id)).await
 }
@@ -469,7 +502,7 @@ pub fn project_pick_and_open(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn project_branch(app: AppHandle, window: WebviewWindow, file: Option<String>) -> Result<Option<ProjectBranch>> {
+pub async fn project_branch(app: AppHandle, window: Webview, file: Option<String>) -> Result<Option<ProjectBranch>> {
     let id = window_project_id(&window)?;
     off_main(move || branch(&app.state::<Store>(), &id, file.as_deref())).await
 }
@@ -528,17 +561,57 @@ pub fn settings_set(store: State<Store>, key: String, value: String) -> Result<(
 
 /// Impostazione del progetto della finestra chiamante (whitelist: `github_account`).
 #[tauri::command]
-pub fn project_setting_get(window: WebviewWindow, store: State<Store>, key: String) -> Result<Option<String>> {
+pub fn project_setting_get(window: Webview, store: State<Store>, key: String) -> Result<Option<String>> {
     project_setting_get_for(&store, &window_project_id(&window)?, &key)
 }
 
 #[tauri::command]
-pub fn project_setting_set(window: WebviewWindow, store: State<Store>, key: String, value: String) -> Result<()> {
+pub fn project_setting_set(window: Webview, store: State<Store>, key: String, value: String) -> Result<()> {
     project_setting_set_for(&store, &window_project_id(&window)?, &key, &value)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_lookups_survive_child_webviews() {
+        // con una WebView figlia (il browser interno) Tauri non considera più la finestra una WebviewWindow:
+        // `get_webview_window`/`webview_windows` non la trovano e la finestra sembrerebbe chiusa
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+                    for banned in ["get_webview_window(", "webview_windows("] {
+                        let hits = code.matches(banned).count() - usize::from(p.ends_with("projects.rs")) * banned_in_this_test(banned);
+                        assert_eq!(hits, 0, "{}: usa get_window/windows al posto di {banned}", p.display());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Le occorrenze dentro questo stesso test (le stringhe sopra).
+    fn banned_in_this_test(banned: &str) -> usize {
+        include_str!("projects.rs").split("fn window_lookups_survive_child_webviews").nth(1).map(|t| t.split("fn banned_in_this_test").next().unwrap_or("").matches(banned).count()).unwrap_or(0)
+    }
+
+    #[test]
+    fn menu_shortcuts_map_only_to_known_keys() {
+        assert_eq!(super::menu_key("key:palette-files"), Some("palette-files"));
+        assert_eq!(super::menu_key("key:browser-address"), Some("browser-address"));
+        for (_, id, _) in super::MENU_KEYS {
+            assert_eq!(super::menu_key(&format!("key:{id}")), Some(*id));
+        }
+        assert_eq!(super::menu_key("key:rm"), None);
+        assert_eq!(super::menu_key("palette-files"), None);
+        assert_eq!(super::menu_key("quit"), None);
+    }
+
     use super::*;
     use crate::store::{Project, Store};
 

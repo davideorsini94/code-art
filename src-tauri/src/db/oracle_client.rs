@@ -7,7 +7,7 @@ use crate::store::Store;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Webview};
 
 /// Chiave nello store dell'app. Scritta solo dal core (selettore o percorso rilevato e riconvalidato).
 pub const CLIENT_DIR_KEY: &str = "oracle_client_dir";
@@ -138,13 +138,13 @@ fn picker_start(hint: Option<&str>, detected: &[PathBuf], saved: Option<String>)
 }
 
 #[tauri::command]
-pub async fn db_oracle_client_status(app: AppHandle, window: WebviewWindow) -> Result<OracleClientStatus, String> {
+pub async fn db_oracle_client_status(app: AppHandle, window: Webview) -> Result<OracleClientStatus, String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || Ok(status_with(&store, detect()))).await
 }
 
 #[tauri::command]
-pub async fn db_oracle_client_pick(app: AppHandle, window: WebviewWindow, start: Option<String>) -> Result<Option<OracleClientStatus>, String> {
+pub async fn db_oracle_client_pick(app: AppHandle, window: Webview, start: Option<String>) -> Result<Option<OracleClientStatus>, String> {
     let store = ssh::trusted_store(&app, &window)?;
     // la libreria si carica solo da una cartella confermata nel selettore nativo: con il permesso
     // disable-library-validation la pagina non deve poter caricare una cartella da sola

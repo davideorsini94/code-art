@@ -58,7 +58,7 @@
   {#if item.answered}<span class="tag">risposto</span>{:else}<div class="sub">Serve una tua scelta per continuare.</div>{/if}
 
   {#if item.askType === 'plan'}
-    <div class="md plan" use:links>{@html renderMarkdown(item.prompt)}</div>
+    <div class="md plan" use:links={{ internal: true }}>{@html renderMarkdown(item.prompt)}</div>
   {:else}
     <p class="prompt">{item.prompt}</p>
   {/if}

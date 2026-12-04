@@ -328,7 +328,7 @@ fn stop_if_background_turn_ended(app: &AppHandle, c: &Conversation, prev: ConvSt
         return;
     }
     let Some(engine) = app.try_state::<Engine>() else { return };
-    let window_open = app.get_webview_window(&projects::window_label(&c.project_id)).is_some();
+    let window_open = app.get_window(&projects::window_label(&c.project_id)).is_some();
     let running = engine.running(&c.project_id).contains(&c.session_id);
     let has_ask = running && engine.has_open_ask(&c.session_id);
     if stop_after_background_turn(prev, ConvStatus::parse(&c.status), window_open, running, has_ask) {
@@ -337,7 +337,7 @@ fn stop_if_background_turn_ended(app: &AppHandle, c: &Conversation, prev: ConvSt
 }
 
 fn window_focused(app: &AppHandle, project_id: &str) -> bool {
-    app.get_webview_window(&projects::window_label(project_id)).and_then(|w| w.is_focused().ok()).unwrap_or(false)
+    app.get_window(&projects::window_label(project_id)).and_then(|w| w.is_focused().ok()).unwrap_or(false)
 }
 
 fn quitting(app: &AppHandle) -> bool {
@@ -379,7 +379,7 @@ pub fn register_notification_clicks(app: &AppHandle, life: Arc<Lifecycle>) {
 pub fn focus_conversation(app: &AppHandle, life: &Lifecycle, session_id: &str, project_id: &str) {
     let Ok(Some(project)) = app.state::<Store>().get_project(project_id) else { return };
     let label = projects::window_label(project_id);
-    let existed = app.get_webview_window(&label).is_some();
+    let existed = app.get_window(&label).is_some();
     if projects::show_project_window(app, &project).is_err() {
         return;
     }
@@ -589,7 +589,7 @@ pub fn request_quit(app: &AppHandle) {
 
 /// La pagina dichiara quante schede hanno modifiche non salvate: la chiusura della finestra e l'uscita lo chiedono.
 #[tauri::command]
-pub fn editor_set_dirty(window: tauri::WebviewWindow, life: tauri::State<Arc<Lifecycle>>, count: u32) -> crate::store::Result<()> {
+pub fn editor_set_dirty(window: tauri::Webview, life: tauri::State<Arc<Lifecycle>>, count: u32) -> crate::store::Result<()> {
     projects::window_project_id(&window)?;
     life.set_dirty(window.label(), count)
 }

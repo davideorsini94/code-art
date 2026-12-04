@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../../lib/browser/overlay.svelte'
   import { tick } from 'svelte'
   import { tooltip } from '../../lib/tooltip'
   import { addInsert, currentValue, isChanged, isDeleted, removeInsert, setCell, setInsertCell, toggleDelete, emptyEdits, type PendingEdits } from '../../lib/db/edits'
@@ -294,7 +295,7 @@
     {/if}
   </div>
   {#if menu}
-    <div class="menu" role="menu" style="left: {menu.x}px; top: {menu.y}px">
+    <div use:overlay class="menu" role="menu" style="left: {menu.x}px; top: {menu.y}px">
       {#if canEdit}
         <button role="menuitem" use:tooltip={'Segna la riga come eliminata (si applica con «Applica»)'} onclick={() => { delRow(menu!.r); menu = null }}>{rowState(menu.r) === 'del' ? 'Ripristina riga' : 'Elimina riga'}</button>
       {:else if onopen}

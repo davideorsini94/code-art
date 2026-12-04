@@ -17,6 +17,9 @@
   import { github } from './lib/stores/github.svelte'
   import { palette } from './lib/palette/state.svelte'
   import { hooks } from './lib/palette/search'
+  import { browser } from './lib/stores/browser.svelte'
+  import { runMenuKey, type MenuKey } from './lib/menukeys'
+  import { listenProject } from './lib/events'
   import { conversations } from './lib/stores/conversations.svelte'
   import { chat } from './lib/stores/chat.svelte'
   import { projectStore } from './lib/stores/project.svelte'
@@ -40,6 +43,7 @@
   // file o link rilasciati fuori dalle zone di rilascio non devono far navigare la WebView (anche nel benvenuto)
   onMount(() => guardWindowDrops())
 
+  let unlistenMenu: (() => void) | undefined
   onMount(() => {
     void projectStore.load().then(() => {
       const p = projectStore.project
@@ -48,12 +52,17 @@
       // una volta per finestra: gli eventi delle conversazioni arrivano anche a colonna chiusa
       void chat.start(p.id)
       void conversations.start(p.id)
+      void browser.start(p.id)
+      // scorciatoie dal menu nativo (valgono anche con la tastiera in una pagina del browser interno)
+      void listenProject<MenuKey>('menu:key', p.id, (ev) => runMenuKey(ev.payload)).then((u) => (unlistenMenu = u))
       void ssh.init()
       void db.init()
     })
     return () => {
       chat.stop()
       conversations.stop()
+      browser.stop()
+      unlistenMenu?.()
     }
   })
 

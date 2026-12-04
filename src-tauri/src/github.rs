@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 pub const GH_MISSING: &str = "GitHub CLI (`gh`) non trovata: `brew install gh`";
 /// Impostazione di progetto: login dell'account da usare (vuoto = account attivo di `gh`).
@@ -692,7 +692,7 @@ pub async fn gh_repo_list(account: String, limit: usize) -> Result<Vec<RemoteRep
 /// finestra, già fidata (l'ha appena clonata l'utente). `account` vuoto o assente = account attivo.
 /// `false` = selettore annullato.
 #[tauri::command]
-pub async fn gh_clone(app: AppHandle, window: WebviewWindow, name_with_owner: String, account: Option<String>) -> Result<bool> {
+pub async fn gh_clone(app: AppHandle, window: Webview, name_with_owner: String, account: Option<String>) -> Result<bool> {
     let (_, name) = check_name_with_owner(&name_with_owner)?;
     let name = name.to_string();
     let account = account.unwrap_or_default();
@@ -713,39 +713,39 @@ pub async fn gh_clone(app: AppHandle, window: WebviewWindow, name_with_owner: St
 }
 
 #[tauri::command]
-pub async fn gh_remote(app: AppHandle, window: WebviewWindow, repo: String) -> Result<GhRemote> {
+pub async fn gh_remote(app: AppHandle, window: Webview, repo: String) -> Result<GhRemote> {
     let id = window_project_id(&window)?;
     off_main(move || remote(&app.state::<Store>(), &id, &repo)).await
 }
 
 #[tauri::command]
-pub async fn gh_repo_create(app: AppHandle, window: WebviewWindow, repo: String, name: String, private: bool, description: String) -> Result<String> {
+pub async fn gh_repo_create(app: AppHandle, window: Webview, repo: String, name: String, private: bool, description: String) -> Result<String> {
     let id = window_project_id(&window)?;
     off_main(move || repo_create(&Gh::locate()?, &app.state::<Store>(), &id, &repo, &name, private, &description)).await
 }
 
 #[tauri::command]
-pub async fn gh_pr_list(app: AppHandle, window: WebviewWindow, repo: String, state: String) -> Result<Vec<Pr>> {
+pub async fn gh_pr_list(app: AppHandle, window: Webview, repo: String, state: String) -> Result<Vec<Pr>> {
     let id = window_project_id(&window)?;
     off_main(move || pr_list(&Gh::locate()?, &app.state::<Store>(), &id, &repo, &state)).await
 }
 
 #[tauri::command]
-pub async fn gh_pr_checks(app: AppHandle, window: WebviewWindow, repo: String, number: u64) -> Result<Vec<Check>> {
+pub async fn gh_pr_checks(app: AppHandle, window: Webview, repo: String, number: u64) -> Result<Vec<Check>> {
     let id = window_project_id(&window)?;
     off_main(move || pr_checks(&Gh::locate()?, &app.state::<Store>(), &id, &repo, number)).await
 }
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn gh_pr_create(app: AppHandle, window: WebviewWindow, repo: String, title: String, body: String, base: String, draft: bool) -> Result<Pr> {
+pub async fn gh_pr_create(app: AppHandle, window: Webview, repo: String, title: String, body: String, base: String, draft: bool) -> Result<Pr> {
     let id = window_project_id(&window)?;
     off_main(move || pr_create(&Gh::locate()?, &app.state::<Store>(), &id, &repo, &title, &body, &base, draft)).await
 }
 
 /// `false` = annullato dall'utente.
 #[tauri::command]
-pub async fn gh_pr_merge(app: AppHandle, window: WebviewWindow, repo: String, number: u64, method: String, delete_branch: bool) -> Result<bool> {
+pub async fn gh_pr_merge(app: AppHandle, window: Webview, repo: String, number: u64, method: String, delete_branch: bool) -> Result<bool> {
     let id = window_project_id(&window)?;
     // una sola conferma per finestra (come `git_delete_branch`)
     let Some(guard) = app.state::<crate::claude::delete::DeletePrompts>().acquire(window.label()) else {

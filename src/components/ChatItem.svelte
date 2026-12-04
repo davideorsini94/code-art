@@ -79,7 +79,7 @@
 {#if item.kind === 'user'}
   <UserMessage {item} {sessionId} />
 {:else if item.kind === 'assistant'}
-  <div class="msg ai md" use:links>{@html renderMarkdown(shown)}</div>
+  <div class="msg ai md" use:links={{ internal: true }}>{@html renderMarkdown(shown)}</div>
 {:else if item.kind === 'tool' && isSubagent(item.name)}
   <div class="sub" class:err={item.ok === false}>
     <button class="head" use:tooltip={`${open ? 'Nascondi' : 'Mostra'} i passi del subagent: ${toolSummary(item.name, item.input)}`} aria-expanded={open} onclick={() => (open = !open)}>

@@ -17,7 +17,7 @@
 # FAKE_CLAUDE_HANG e FAKE_CLAUDE_NO_STDIN scrivono il pid del processo in background in <sessione>.hang.
 #
 # Una riga `control_request` della fixture sospende la ristampa finché su stdin non arriva una
-# `control_response` (come la CLI vera, che aspetta la decisione dell'host).
+# `control_response` (come la CLI vera, che aspetta la decisione dell'host); le `mcp_message` no.
 
 out="$FAKE_CLAUDE_OUT"
 sid=""
@@ -89,6 +89,9 @@ replay() {
       exit 1
     fi
     case "$line" in
+      # richieste al server MCP dell'host: la ristampa prosegue (le risposte arrivano dopo, lette dal ciclo
+      # principale), così i test vedono se l'host risponde senza bloccare la lettura
+      *'"subtype":"mcp_message"'*) ;;
       *'"type":"control_request"'*)
         while IFS= read -r ans; do
           printf '%s\n' "$ans" >> "$out/$sid.stdin"

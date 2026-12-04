@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import Icon from './Icon.svelte'
   import { projectStore } from '../lib/stores/project.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -95,7 +96,7 @@
 </header>
 {#if git.picker}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il selettore" onpointerdown={() => git.closePicker()}></div>
+  <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il selettore" onpointerdown={() => git.closePicker()}></div>
   <div class="pop">
     {#key `${git.picker.repo}:${git.picker.mode}`}
       <BranchPicker repo={git.picker.repo} mode={git.picker.mode} onclose={() => git.closePicker()} />

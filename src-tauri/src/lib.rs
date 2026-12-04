@@ -1,3 +1,4 @@
+mod browser;
 mod claude;
 /// Pubblico per i test di integrazione (argomenti dei comandi git).
 pub mod git;
@@ -49,7 +50,8 @@ pub fn run() {
         .manage(claude::sessions::SessionWatchers::default())
         .manage(claude::sessions::MetaCache::default())
         .manage(claude::delete::DeletePrompts::default())
-        .plugin(tauri_plugin_opener::init())
+        // niente script dell'opener che intercetta i link: la pagina dell'app li gestisce da sé (links.ts, openExternal)
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(move |app| {
             let dir = app.path().home_dir()?.join("Library/Application Support/CodeArt");
             let store = store::Store::open(&dir.join("codeart.db"))?;
@@ -76,7 +78,14 @@ pub fn run() {
                 std::sync::Arc::new(claude::titles::ClaudeRunner::new(launch)),
             );
             engine.set_titles(titles.clone());
+            // browser interno: registro delle schede e strumenti di Claude (server MCP `codeart`)
+            let browser_registry = std::sync::Arc::new(browser::registry::Registry::default());
+            engine.set_browser(std::sync::Arc::new(browser::agent::Agent::new(
+                browser::agent::TauriNative { app: app.handle().clone(), registry: browser_registry.clone() },
+                browser_registry.clone(),
+            )));
             app.manage(engine);
+            app.manage(browser_registry);
             app.manage(titles);
             app.manage(store.clone());
             app.manage(life.clone());
@@ -152,6 +161,15 @@ pub fn run() {
             claude::commands::conv_start,
             claude::commands::conv_send,
             claude::commands::conv_edit,
+            browser::commands::browser_create,
+            browser::commands::browser_close,
+            browser::commands::browser_set_bounds,
+            browser::commands::browser_set_visible,
+            browser::commands::browser_activate,
+            browser::commands::browser_go,
+            browser::commands::browser_focus_page,
+            browser::commands::browser_snapshot,
+            browser::commands::browser_tabs,
             claude::commands::conv_answer,
             claude::commands::conv_interrupt,
             claude::commands::conv_set_model,

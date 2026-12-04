@@ -504,19 +504,19 @@ pub fn sync_and_enqueue(
 
 // ---------- comandi Tauri ----------
 
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 use crate::projects::window_project_id;
 
 #[tauri::command]
-pub async fn conv_rename(app: AppHandle, window: WebviewWindow, session_id: String, title: String) -> Result<()> {
+pub async fn conv_rename(app: AppHandle, window: Webview, session_id: String, title: String) -> Result<()> {
     let project_id = window_project_id(&window)?;
     let queue = app.state::<TitleQueue>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || queue.rename(&project_id, &session_id, &title)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn conv_unlock_title(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<()> {
+pub async fn conv_unlock_title(app: AppHandle, window: Webview, session_id: String) -> Result<()> {
     let project_id = window_project_id(&window)?;
     let queue = app.state::<TitleQueue>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || queue.unlock_title(&project_id, &session_id)).await.map_err(|e| e.to_string())?

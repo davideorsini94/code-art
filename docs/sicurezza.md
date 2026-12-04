@@ -12,7 +12,8 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
 6. Una cartella appena clonata può essere ostile (istruzioni per il modello, script, hook).
 7. Quindi Claude, terminale e scritture su disco solo in cartelle fidate, scelte o confermate con UI nativa.
 8. L'ambiente della shell di login (con i segreti dell'utente) passa solo ai processi figli, mai alla pagina.
-9. Nessuna rete dalla WebView: niente script, stili, immagini o connessioni remote.
+9. Nessuna rete dalla WebView dell'app: niente script, stili, immagini o connessioni remote (le pagine web stanno
+   solo nelle WebView del browser interno, senza IPC: vedi «Browser interno»).
 10. Il repository è pubblico: nessun segreto, percorso personale o dato reale nei file tracciati.
 
 ## Misure attive
@@ -50,6 +51,34 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
   `dragover`/`drop` sono annullati (`src/lib/dropguard.ts`, anche nel benvenuto). Tutti i link esterni (markdown,
   terminale, ⌘-clic in Monaco con `registerLinkOpener`) passano da `openExternal` (`src/lib/external.ts`): solo
   http(s), nel browser di sistema. Test: `navigation_stays_on_the_app_origin`, `dropguard.test.ts`, `external.test.ts`.
+- **Browser interno** (`src-tauri/src/browser/`, design in `docs/superpowers/specs/2026-12-04-browser-interno-design.md`):
+  le pagine web si aprono solo in WebView figlie della finestra di progetto con etichetta `browser-<n>`.
+  - **Niente IPC**: le capability sono legate alle WebView dell'app (`"webviews": ["proj-*"]`, `["welcome"]`), non
+    alle finestre (una capability per finestra varrebbe anche per le WebView del browser), e nessuna ha `remote`.
+    Test: `no_capability_reaches_browser_webviews`, `browser_labels_are_not_project_window_labels`.
+  - **Niente script dell'app nelle pagine**: Tauri mette in ogni WebView il ponte IPC (`__TAURI_INTERNALS__`) e gli
+    script dei plugin (dialog sostituisce `confirm`/`alert`, opener intercetta i link). Le schede nascono su
+    `about:blank`, poi `strip_app_scripts` toglie tutti gli script e il gestore dei messaggi `ipc` (anche nei popup,
+    che condividono il controller) e rimette solo `js/console.js`; solo dopo si carica il sito. L'opener non
+    intercetta più i link nemmeno nella pagina dell'app (`open_js_links_on_click(false)`: i link passano da
+    `links.ts`/`openExternal`). Test: `browser_pages_get_none_of_the_app_scripts`.
+  - **Guardia propria** (`browser::guard::allow_browser_navigation`): `http(s)` tranne l'origine dell'app (anche
+    il server di Vite in sviluppo), e per gli iframe `about:blank`/`about:srcdoc`, `data:` (origine opaca) e `blob:`
+    di un'origine web; rifiutati `tauri:`, `ipc:`, `asset:`, `file:`, `javascript:`, `blob:` dell'app e gli schemi
+    di altre app. Test: `browser_navigation_*`, `in_development_the_dev_server_of_the_app_is_off_limits`.
+  - **Login condiviso con Claude**: cookie e dati web persistono, e gli strumenti `mcp__codeart__browser_*` agiscono
+    nella stessa sessione dell'utente (anche claude.ai). Accettato, come nel browser di Claude Code; ogni uso passa
+    dal permesso dello strumento secondo la modalità della conversazione. I contenuti delle pagine arrivano a
+    Claude come dati non fidati.
+  - **Strumenti di Claude** (`browser::agent`, server MCP «sdk» `codeart` sullo stdin/stdout della CLI, nessuna porta):
+    agiscono solo sulle schede della finestra del progetto della conversazione (una scheda di un'altra finestra →
+    errore), accettano solo URL `http(s)` e passano dalla guardia del browser. Lo script degli strumenti
+    (`js/agent.js`) gira nel mondo JavaScript isolato «codeart», che la pagina non vede; la console si raccoglie con
+    `js/console.js` nel mondo della pagina. `browser_eval` esegue codice nella pagina (permesso dello strumento).
+    Test: `browser::agent::tests`, `browser::mcp::tests`, `src/lib/browser/agent-js.test.ts`.
+  - **Sovrapposizioni**: la pagina web è una vista nativa sopra quella dell'app; palette, menu, dialoghi, avvisi e
+    suggerimenti che cadono nel suo spazio la sostituiscono con un'istantanea (`src/lib/browser/overlay.svelte.ts`),
+    così un dialogo dell'app non resta mai nascosto sotto una pagina web.
 - **Confinamento dei file**: i comandi `fs_*` e `pty_spawn` accettano solo percorsi assoluti dentro le
   cartelle del progetto della finestra chiamante (`fs_tree::ensure_inside`: canonicalizzazione, `..`,
   link simbolici e link pendenti che escono → errore `forbidden`). Test: `fs_write_outside_project_is_rejected`
@@ -224,7 +253,18 @@ Effetti: F = file, P = processi, R = rete (nessun comando fa richieste di rete p
 | `conv_archive` | `sessionId`, `archived` | del progetto | finestra | — |
 | `conv_save_image` | corpo binario, header `ext` | finestra di progetto; estensione in whitelist, byte iniziali coerenti, ≤ 20 MB; nome casuale, cartella 0700, file 0600 | finestra | F (cartella temporanea dell'app) |
 | `conv_delete` | `sessionId` | UUID; del progetto; fidato; file trovato solo dalle cartelle di sessione del progetto, no link simbolici né fuori radice; conferma nativa del core | finestra | F (sposta nel Cestino il file di sessione in `~/.claude`: unica scrittura lì), P (ferma il processo) |
+| `conv_save_attachment` | corpo binario, header `name` | finestra di progetto; ≤ 20 MB; nome reso sicuro (`attachment_name`: niente cartelle, punti iniziali né caratteri di controllo, ≤ 120 caratteri) | finestra | F (cartella degli allegati dell'app) |
+| `conv_edit` | `sessionId`, `messageId`, `text`, `restoreFiles` | UUID; del progetto; fidato; testo non vuoto; rifiutato se la conversazione lavora o ha richieste aperte; `messageId` deve essere un messaggio dell'utente nel file della sessione (`prompt_parent`) | finestra | P (`claude --resume-session-at`, o `--rewind-files` prima), F (file del progetto se si ripristinano) |
 | `conv_pending` | `sessionId` | del progetto | finestra | — |
+| `browser_create` | `url` | finestra di progetto; URL `http(s)` ammesso da `allow_browser_navigation` (mai l'origine dell'app) | finestra | R (la WebView del browser carica la pagina) |
+| `browser_close` | `id` | la scheda è della finestra chiamante (altrimenti `forbidden`) | finestra | chiude la WebView |
+| `browser_set_bounds` | `id`, `x`, `y`, `w`, `h` | scheda della finestra; numeri finiti | finestra | — |
+| `browser_set_visible` | `id`, `visible` | scheda della finestra | finestra | — |
+| `browser_activate` | `id?` | scheda della finestra | finestra | — |
+| `browser_go` | `id`, `target` | scheda della finestra; `back`/`forward`/`reload`/`stop` o URL `http(s)` ammesso dalla guardia | finestra | R |
+| `browser_focus_page` | `id` | scheda della finestra | finestra | — |
+| `browser_snapshot` | `id` | scheda della finestra; risposta binaria (PNG della parte visibile) | finestra | — |
+| `browser_tabs` | — | finestra di progetto | finestra | — |
 | `conv_rename` | `sessionId`, `title` | del progetto; lunghezza e caratteri di controllo | finestra | — |
 | `conv_unlock_title` | `sessionId` | del progetto | finestra | — |
 | `editor_set_dirty` | `count` | finestra di progetto; ≤ 10 000; per finestra, dimenticato alla sua distruzione | finestra | — (la chiusura e l'uscita chiedono conferma) |

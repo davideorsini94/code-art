@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../../lib/browser/overlay.svelte'
   import { onMount } from 'svelte'
   import { tooltip } from '../../lib/tooltip'
   import { errorText } from '../../lib/errors'
@@ -256,7 +257,7 @@
 </div>
 
 {#if menu}
-  <div class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
+  <div use:overlay class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
     {#if menu.entry.isDir}
       <button role="menuitem" use:tooltip={'Crea un nuovo file sul server in questa cartella'} onclick={() => startNew('file', menu!.entry.path)}>Nuovo file</button>
       <button role="menuitem" use:tooltip={'Crea una nuova cartella sul server qui dentro'} onclick={() => startNew('dir', menu!.entry.path)}>Nuova cartella</button>

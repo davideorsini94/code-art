@@ -6,12 +6,12 @@ use super::sessions::MetaCache;
 use super::protocol::ClaudeEvent;
 use crate::projects::window_project_id;
 use crate::store::Result;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 /// Esegue `f` fuori dal thread principale con il motore e il progetto della finestra chiamante.
 async fn with_engine<T: Send + 'static>(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     f: impl FnOnce(&Engine, &str) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let project_id = window_project_id(&window)?;
@@ -26,7 +26,7 @@ pub async fn claude_check(app: AppHandle) -> Result<ClaudeCheck> {
 }
 
 #[tauri::command]
-pub async fn conv_start(app: AppHandle, window: WebviewWindow, project_id: String, opts: Option<StartOpts>) -> Result<String> {
+pub async fn conv_start(app: AppHandle, window: Webview, project_id: String, opts: Option<StartOpts>) -> Result<String> {
     with_engine(app, window, move |e, pid| {
         if pid != project_id {
             return Err("progetto non della finestra chiamante".into());
@@ -37,7 +37,7 @@ pub async fn conv_start(app: AppHandle, window: WebviewWindow, project_id: Strin
 }
 
 #[tauri::command]
-pub async fn conv_send(app: AppHandle, window: WebviewWindow, session_id: String, text: String, file_paths: Vec<String>) -> Result<()> {
+pub async fn conv_send(app: AppHandle, window: Webview, session_id: String, text: String, file_paths: Vec<String>) -> Result<()> {
     with_engine(app, window, move |e, pid| e.send(pid, &session_id, &text, &file_paths)).await
 }
 
@@ -45,7 +45,7 @@ pub async fn conv_send(app: AppHandle, window: WebviewWindow, session_id: String
 #[tauri::command]
 pub async fn conv_edit(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     session_id: String,
     message_id: String,
     text: String,
@@ -55,43 +55,43 @@ pub async fn conv_edit(
 }
 
 #[tauri::command]
-pub async fn conv_answer(app: AppHandle, window: WebviewWindow, session_id: String, request_id: String, choice: String) -> Result<()> {
+pub async fn conv_answer(app: AppHandle, window: Webview, session_id: String, request_id: String, choice: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.answer(pid, &session_id, &request_id, &choice)).await
 }
 
 #[tauri::command]
-pub async fn conv_interrupt(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<()> {
+pub async fn conv_interrupt(app: AppHandle, window: Webview, session_id: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.interrupt(pid, &session_id)).await
 }
 
 #[tauri::command]
-pub async fn conv_set_model(app: AppHandle, window: WebviewWindow, session_id: String, model: String) -> Result<()> {
+pub async fn conv_set_model(app: AppHandle, window: Webview, session_id: String, model: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.set_model(pid, &session_id, &model)).await
 }
 
 #[tauri::command]
-pub async fn conv_set_effort(app: AppHandle, window: WebviewWindow, session_id: String, effort: String) -> Result<()> {
+pub async fn conv_set_effort(app: AppHandle, window: Webview, session_id: String, effort: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.set_effort(pid, &session_id, &effort)).await
 }
 
 #[tauri::command]
-pub async fn conv_set_permission_mode(app: AppHandle, window: WebviewWindow, session_id: String, mode: String) -> Result<()> {
+pub async fn conv_set_permission_mode(app: AppHandle, window: Webview, session_id: String, mode: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.set_permission_mode(pid, &session_id, &mode)).await
 }
 
 #[tauri::command]
-pub async fn conv_mark_viewed(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<()> {
+pub async fn conv_mark_viewed(app: AppHandle, window: Webview, session_id: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.mark_viewed(pid, &session_id)).await
 }
 
 #[tauri::command]
-pub async fn conv_archive(app: AppHandle, window: WebviewWindow, session_id: String, archived: bool) -> Result<()> {
+pub async fn conv_archive(app: AppHandle, window: Webview, session_id: String, archived: bool) -> Result<()> {
     with_engine(app, window, move |e, pid| e.archive(pid, &session_id, archived)).await
 }
 
 /// Richieste di permesso/domanda/piano ancora aperte (eventi `Ask`, dalla più vecchia).
 #[tauri::command]
-pub async fn conv_pending(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<Vec<ClaudeEvent>> {
+pub async fn conv_pending(app: AppHandle, window: Webview, session_id: String) -> Result<Vec<ClaudeEvent>> {
     with_engine(app, window, move |e, pid| e.pending_asks(pid, &session_id)).await
 }
 
@@ -99,7 +99,7 @@ pub async fn conv_pending(app: AppHandle, window: WebviewWindow, session_id: Str
 /// NATIVA mostrata dal core, che la WebView non può aggirare né rispondere. "Annulla" è il pulsante predefinito
 /// (Invio): è il primo, dunque quello di default di NSAlert. Un solo dialogo alla volta per finestra.
 #[tauri::command]
-pub async fn conv_delete(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<DeleteOutcome> {
+pub async fn conv_delete(app: AppHandle, window: Webview, session_id: String) -> Result<DeleteOutcome> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let Some(_guard) = app.state::<DeletePrompts>().acquire(window.label()) else {
         return Ok(DeleteOutcome::Busy);
@@ -113,7 +113,7 @@ pub async fn conv_delete(app: AppHandle, window: WebviewWindow, session_id: Stri
             .title(DIALOG_TITLE)
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(BTN_CANCEL.into(), BTN_TRASH.into()))
-            .parent(&win)
+            .parent(&win.window())
             .blocking_show_with_result();
         matches!(answer, MessageDialogResult::Custom(l) if l == BTN_TRASH)
     };
@@ -169,7 +169,7 @@ fn save_image_in(dir: &std::path::Path, bytes: &[u8], ext: &str) -> Result<Strin
 /// Salva un'immagine incollata/trascinata nella cartella temporanea dell'app; ritorna il percorso da passare a `conv_send`.
 /// I byte arrivano come corpo binario della richiesta (niente array JSON); l'estensione nell'header `ext`.
 #[tauri::command]
-pub async fn conv_save_image(window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<String> {
+pub async fn conv_save_image(window: Webview, request: tauri::ipc::Request<'_>) -> Result<String> {
     window_project_id(&window)?; // solo le finestre di progetto
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("corpo della richiesta non binario".into());
@@ -247,7 +247,7 @@ fn save_attachment_in(dir: &std::path::Path, bytes: &[u8], raw_name: &str) -> Re
 /// Salva un allegato (PDF o file qualsiasi) incollato, trascinato o scelto; ritorna il percorso da passare a
 /// `conv_send`. Byte nel corpo binario, nome (percent-encoded) nell'header `name`.
 #[tauri::command]
-pub async fn conv_save_attachment(window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<String> {
+pub async fn conv_save_attachment(window: Webview, request: tauri::ipc::Request<'_>) -> Result<String> {
     window_project_id(&window)?; // solo le finestre di progetto
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("corpo della richiesta non binario".into());

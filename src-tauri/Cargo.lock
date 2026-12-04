@@ -583,6 +583,7 @@ name = "code-art"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "block2",
  "bson",
  "core-foundation",
  "grep-matcher",
@@ -596,6 +597,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-web-kit",
  "oracle",
  "portable-pty",
  "postgres-native-tls",

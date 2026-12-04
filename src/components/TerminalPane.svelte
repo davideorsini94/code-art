@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import Icon from './Icon.svelte'
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import { listenProject } from '../lib/events'
@@ -435,7 +436,7 @@
 </div>
 
 {#if menu}
-  <div class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
+  <div use:overlay class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
     {#each menu.items as it, i (i)}
       <button role="menuitem" use:tooltip={it.path ?? 'Scegli una cartella del progetto'} onclick={() => void choose(it)}>{itemLabel(it)}</button>
     {/each}

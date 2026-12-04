@@ -6,7 +6,7 @@ use crate::store::{Project, Result, Store};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, Webview};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 /// Codice d'errore dei comandi che eseguono codice in un progetto non fidato.
@@ -76,14 +76,14 @@ use crate::projects::window_project;
 
 /// Cartelle del progetto della finestra chiamante non ancora fidate.
 #[tauri::command]
-pub fn trust_check(window: WebviewWindow, store: State<Store>) -> Result<Vec<String>> {
+pub fn trust_check(window: Webview, store: State<Store>) -> Result<Vec<String>> {
     Ok(untrusted_folders(&store, &window_project(&window, &store)?))
 }
 
 /// Chiede con un dialogo nativo (foglio della finestra) se fidarsi delle cartelle non fidate del progetto
 /// della finestra chiamante. Vero se ora sono tutte fidate. `from_click`: richiesta dal banner (vedi `may_prompt`).
 #[tauri::command]
-pub async fn trust_accept(app: AppHandle, window: WebviewWindow, from_click: Option<bool>) -> Result<bool> {
+pub async fn trust_accept(app: AppHandle, window: Webview, from_click: Option<bool>) -> Result<bool> {
     let store = app.state::<Store>().inner().clone();
     let project = window_project(&window, &store)?;
     let pending = untrusted_folders(&store, &project);
@@ -106,7 +106,7 @@ pub async fn trust_accept(app: AppHandle, window: WebviewWindow, from_click: Opt
         .title(TITLE)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(BTN_READ_ONLY.into(), BTN_TRUST.into()))
-        .parent(&window);
+        .parent(&window.window());
     let answer = tauri::async_runtime::spawn_blocking(move || dialog.blocking_show_with_result()).await;
     // "Apri in sola consultazione" è il primo pulsante, quindi quello predefinito (Invio) di NSAlert.
     let trusted = matches!(&answer, Ok(r) if is_trust_answer(r));

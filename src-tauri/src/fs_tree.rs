@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, Webview};
 
 pub const MAX_READ_BYTES: u64 = 5 * 1024 * 1024;
 /// Tetto per `fs_read_bytes` (anteprime di immagini, PDF, audio e video).
@@ -482,7 +482,7 @@ pub fn writable_roots_for_label(store: &Store, label: &str) -> Result<Vec<PathBu
 }
 
 /// Cartelle del progetto della finestra chiamante (dall'etichetta, mai da un argomento).
-pub(crate) fn roots_of(window: &WebviewWindow, store: &Store) -> Result<Vec<PathBuf>, FsError> {
+pub(crate) fn roots_of(window: &Webview, store: &Store) -> Result<Vec<PathBuf>, FsError> {
     roots_for_label(store, window.label())
 }
 
@@ -512,39 +512,39 @@ pub fn movable_path(store: &Store, label: &str, path: &str) -> Result<PathBuf, F
     Ok(resolved)
 }
 
-fn checked(window: &WebviewWindow, store: &Store, path: &str) -> Result<PathBuf, FsError> {
+fn checked(window: &Webview, store: &Store, path: &str) -> Result<PathBuf, FsError> {
     readable_path(store, window.label(), path)
 }
 
-fn checked_mut(window: &WebviewWindow, store: &Store, path: &str) -> Result<PathBuf, FsError> {
+fn checked_mut(window: &Webview, store: &Store, path: &str) -> Result<PathBuf, FsError> {
     mutable_path(store, window.label(), path)
 }
 
 // ---------- comandi ----------
 
 #[tauri::command]
-pub async fn fs_list(window: WebviewWindow, store: State<'_, Store>, path: String) -> Result<Vec<DirEntry>, FsError> {
+pub async fn fs_list(window: Webview, store: State<'_, Store>, path: String) -> Result<Vec<DirEntry>, FsError> {
     list(&checked(&window, &store, &path)?)
 }
 
 #[tauri::command]
-pub async fn fs_create(window: WebviewWindow, store: State<'_, Store>, path: String, is_dir: bool) -> Result<(), FsError> {
+pub async fn fs_create(window: Webview, store: State<'_, Store>, path: String, is_dir: bool) -> Result<(), FsError> {
     create(&checked_mut(&window, &store, &path)?, is_dir)
 }
 
 #[tauri::command]
-pub async fn fs_rename(window: WebviewWindow, store: State<'_, Store>, from: String, to: String) -> Result<(), FsError> {
+pub async fn fs_rename(window: Webview, store: State<'_, Store>, from: String, to: String) -> Result<(), FsError> {
     let (from, to) = (movable_path(&store, window.label(), &from)?, checked_mut(&window, &store, &to)?);
     rename(&from, &to)
 }
 
 #[tauri::command]
-pub async fn fs_trash(window: WebviewWindow, store: State<'_, Store>, path: String) -> Result<(), FsError> {
+pub async fn fs_trash(window: Webview, store: State<'_, Store>, path: String) -> Result<(), FsError> {
     trash_path(&movable_path(&store, window.label(), &path)?)
 }
 
 #[tauri::command]
-pub async fn fs_read(window: WebviewWindow, store: State<'_, Store>, path: String) -> Result<FileContent, FsError> {
+pub async fn fs_read(window: Webview, store: State<'_, Store>, path: String) -> Result<FileContent, FsError> {
     read(&checked(&window, &store, &path)?)
 }
 
@@ -552,7 +552,7 @@ pub async fn fs_read(window: WebviewWindow, store: State<'_, Store>, path: Strin
 /// Risposta binaria dell'IPC, non un array JSON; lettura fuori dal thread principale.
 #[tauri::command]
 pub async fn fs_read_bytes(
-    window: WebviewWindow,
+    window: Webview,
     store: State<'_, Store>,
     path: String,
     max_bytes: Option<u64>,
@@ -564,7 +564,7 @@ pub async fn fs_read_bytes(
 
 /// Dimensione di un file del progetto, senza leggerlo (lettura: ammessa anche nei progetti non fidati).
 #[tauri::command]
-pub async fn fs_stat(window: WebviewWindow, store: State<'_, Store>, path: String) -> Result<FileStat, FsError> {
+pub async fn fs_stat(window: Webview, store: State<'_, Store>, path: String) -> Result<FileStat, FsError> {
     let roots = roots_of(&window, &store)?;
     let path = PathBuf::from(path);
     tauri::async_runtime::spawn_blocking(move || stat_confined(&roots, &path)).await.map_err(|e| FsError::new("io", e.to_string()))?
@@ -572,7 +572,7 @@ pub async fn fs_stat(window: WebviewWindow, store: State<'_, Store>, path: Strin
 
 #[tauri::command]
 pub async fn fs_write(
-    window: WebviewWindow,
+    window: Webview,
     store: State<'_, Store>,
     path: String,
     text: String,
@@ -583,7 +583,7 @@ pub async fn fs_write(
 
 /// Elenco piatto dei file del progetto della finestra chiamante (per l'apertura rapida).
 #[tauri::command]
-pub async fn fs_all_files(window: WebviewWindow, store: State<'_, Store>) -> Result<Vec<String>, FsError> {
+pub async fn fs_all_files(window: Webview, store: State<'_, Store>) -> Result<Vec<String>, FsError> {
     let roots = roots_of(&window, &store)?;
     tauri::async_runtime::spawn_blocking(move || all_files(&roots)).await.map_err(|e| FsError::new("io", e.to_string()))
 }

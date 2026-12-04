@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import Icon from './Icon.svelte'
   import { onMount } from 'svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -103,7 +104,7 @@
 {/snippet}
 
 {#if menu}
-  <div class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
+  <div use:overlay class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
     <button role="menuitem" use:tooltip={'Rinomina la conversazione (anche con doppio clic sul titolo)'} onclick={() => { renamingId = menu!.id; menu = null }}>Rinomina</button>
     {#if menu.locked}
       <button role="menuitem" use:tooltip={'Lascia che Claude aggiorni di nuovo il titolo'} onclick={() => { void conversations.unlockTitle(menu!.id); menu = null }}>Sblocca titolo</button>

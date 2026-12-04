@@ -254,3 +254,17 @@ export const dbQueryMore = (resultId: number) => invoke<DbQueryPage>('db_query_m
 export const dbQueryClose = (resultId: number) => invoke<void>('db_query_close', { resultId })
 export const dbExport = (resultId: number, format: 'csv' | 'json') => invoke<DbExported | null>('db_export', { resultId, format })
 export const dbQueryCancel = (id: string) => invoke<void>('db_query_cancel', { id })
+
+// Browser interno (src-tauri/src/browser/commands.rs): schede WebKit della finestra di progetto
+import type { BrowserTab } from './types'
+export const browserCreate = (url: string) => invoke<BrowserTab>('browser_create', { url })
+export const browserClose = (id: string) => invoke<void>('browser_close', { id })
+/** Posizione e dimensione in punti CSS della pagina dell'app (che occupa tutta la finestra). */
+export const browserSetBounds = (id: string, x: number, y: number, w: number, h: number) => invoke<void>('browser_set_bounds', { id, x, y, w, h })
+export const browserSetVisible = (id: string, visible: boolean) => invoke<void>('browser_set_visible', { id, visible })
+export const browserActivate = (id: string | null) => invoke<void>('browser_activate', { id })
+/** `back`, `forward`, `reload`, `stop` o un URL http(s). */
+export const browserGo = (id: string, target: string) => invoke<void>('browser_go', { id, target })
+export const browserFocusPage = (id: string) => invoke<void>('browser_focus_page', { id })
+export const browserSnapshot = async (id: string) => new Uint8Array(await invoke<ArrayBuffer>('browser_snapshot', { id }))
+export const browserTabs = () => invoke<BrowserTab[]>('browser_tabs')

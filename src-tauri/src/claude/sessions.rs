@@ -960,7 +960,7 @@ pub fn search_in(root: &Path, store: &Store, project: &Project, query: &str, bud
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use super::engine::Engine;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 const DEBOUNCE: Duration = Duration::from_millis(150);
 
@@ -1052,7 +1052,7 @@ use crate::projects::window_project;
 
 /// Lavoro su file e SQLite fuori dal thread principale (i comandi sincroni di Tauri girano lì).
 #[tauri::command]
-pub async fn conv_list(app: AppHandle, window: WebviewWindow, project_id: String) -> Result<Vec<Conversation>> {
+pub async fn conv_list(app: AppHandle, window: Webview, project_id: String) -> Result<Vec<Conversation>> {
     let project = window_project(&window, &app.state::<Store>())?;
     if project.id != project_id {
         return Err("progetto non della finestra chiamante".into());
@@ -1075,7 +1075,7 @@ pub async fn conv_list(app: AppHandle, window: WebviewWindow, project_id: String
 }
 
 #[tauri::command]
-pub async fn conv_history(app: AppHandle, window: WebviewWindow, session_id: String) -> Result<Vec<ChatItem>> {
+pub async fn conv_history(app: AppHandle, window: Webview, session_id: String) -> Result<Vec<ChatItem>> {
     let project = window_project(&window, &app.state::<Store>())?;
     tauri::async_runtime::spawn_blocking(move || {
         let items = history_in(&default_root(), &app.state::<Store>(), &project, &session_id)?;
@@ -1089,7 +1089,7 @@ pub async fn conv_history(app: AppHandle, window: WebviewWindow, session_id: Str
 
 /// Cerca `query` nel testo delle conversazioni del progetto della finestra chiamante.
 #[tauri::command]
-pub async fn conv_search(app: AppHandle, window: WebviewWindow, query: String) -> Result<Vec<SearchHit>> {
+pub async fn conv_search(app: AppHandle, window: Webview, query: String) -> Result<Vec<SearchHit>> {
     let project = window_project(&window, &app.state::<Store>())?;
     tauri::async_runtime::spawn_blocking(move || search_in(&default_root(), &app.state::<Store>(), &project, &query, SEARCH_BUDGET))
         .await
