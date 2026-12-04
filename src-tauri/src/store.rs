@@ -106,7 +106,62 @@ CREATE INDEX idx_db_history_connection ON db_history(connection_id, id);
 /// Livello di thinking per conversazione (`None` = predefinito di claude).
 const CONV_EFFORT: &str = "ALTER TABLE conversations ADD COLUMN effort TEXT;";
 
-const MIGRATIONS: &[&str] = &[SCHEMA, SSH_SERVERS, DB_CONNECTIONS, CONV_EFFORT];
+/// Regole dei limiti d'uso per conversazione (src-tauri/src/limits).
+const USAGE_RULES: &str = "
+CREATE TABLE usage_rules (
+  session_id TEXT PRIMARY KEY,
+  five_hour_pct INTEGER,
+  weekly_pct INTEGER,
+  auto_resume INTEGER NOT NULL DEFAULT 0,
+  paused_window TEXT,
+  paused_until INTEGER,
+  pause_at_turn_end INTEGER NOT NULL DEFAULT 0,
+  suspended_five_until INTEGER,
+  suspended_weekly_until INTEGER,
+  warned_five_reset INTEGER,
+  warned_weekly_reset INTEGER
+);";
+
+const MIGRATIONS: &[&str] = &[SCHEMA, SSH_SERVERS, DB_CONNECTIONS, CONV_EFFORT, USAGE_RULES];
+
+/// Regola di una conversazione: fin dove lavorare (percentuali 1–100 dei limiti di 5 ore e settimanale), se riprendere
+/// da sola, e lo stato (pausa, sospensioni decise dall'utente, avvisi già mandati per una finestra).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageRule {
+    pub session_id: String,
+    pub five_hour_pct: Option<u8>,
+    pub weekly_pct: Option<u8>,
+    pub auto_resume: bool,
+    /// `five_hour` o `weekly` mentre è in pausa per quel limite.
+    pub paused_window: Option<String>,
+    /// Quando il limite che l'ha fermata si azzera (Unix s).
+    pub paused_until: Option<i64>,
+    /// Regola data con il limite già superato: pausa alla fine del turno in corso.
+    pub pause_at_turn_end: bool,
+    pub suspended_five_until: Option<i64>,
+    pub suspended_weekly_until: Option<i64>,
+    pub warned_five_reset: Option<i64>,
+    pub warned_weekly_reset: Option<i64>,
+}
+
+fn usage_rule_row(r: &rusqlite::Row) -> rusqlite::Result<UsageRule> {
+    Ok(UsageRule {
+        session_id: r.get(0)?,
+        five_hour_pct: r.get(1)?,
+        weekly_pct: r.get(2)?,
+        auto_resume: r.get(3)?,
+        paused_window: r.get(4)?,
+        paused_until: r.get(5)?,
+        pause_at_turn_end: r.get(6)?,
+        suspended_five_until: r.get(7)?,
+        suspended_weekly_until: r.get(8)?,
+        warned_five_reset: r.get(9)?,
+        warned_weekly_reset: r.get(10)?,
+    })
+}
+
+const USAGE_RULE_COLS: &str = "session_id, five_hour_pct, weekly_pct, auto_resume, paused_window, paused_until, pause_at_turn_end, suspended_five_until, suspended_weekly_until, warned_five_reset, warned_weekly_reset";
 
 /// Applica le migrazioni mancanti, ciascuna in una transazione insieme al nuovo `user_version`. Un database di una
 /// versione più recente (app tornata indietro) resta com'è.
@@ -399,13 +454,59 @@ impl Store {
 
     pub fn delete_conversation(&self, session_id: &str) -> Result<()> {
         self.conn().execute("DELETE FROM conversations WHERE session_id = ?1", [session_id]).map_err(err)?;
-        Ok(())
+        self.usage_rule_delete(session_id)
     }
 
+    /// Archiviare toglie anche la regola dei limiti d'uso (una conversazione archiviata non lavora più).
     pub fn set_conversation_archived(&self, session_id: &str, archived: bool) -> Result<()> {
         self.conn()
             .execute("UPDATE conversations SET archived = ?2 WHERE session_id = ?1", params![session_id, archived])
             .map_err(err)?;
+        if archived {
+            self.usage_rule_delete(session_id)?;
+        }
+        Ok(())
+    }
+
+    pub fn usage_rule_get(&self, session_id: &str) -> Result<Option<UsageRule>> {
+        use rusqlite::OptionalExtension;
+        self.conn()
+            .query_row(&format!("SELECT {USAGE_RULE_COLS} FROM usage_rules WHERE session_id = ?1"), [session_id], usage_rule_row)
+            .optional()
+            .map_err(err)
+    }
+
+    pub fn usage_rule_list(&self) -> Result<Vec<UsageRule>> {
+        let c = self.conn();
+        let mut st = c.prepare(&format!("SELECT {USAGE_RULE_COLS} FROM usage_rules ORDER BY session_id")).map_err(err)?;
+        let rows = st.query_map([], usage_rule_row).map_err(err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+    }
+
+    pub fn usage_rule_set(&self, r: &UsageRule) -> Result<()> {
+        self.conn()
+            .execute(
+                &format!("INSERT OR REPLACE INTO usage_rules({USAGE_RULE_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"),
+                params![
+                    r.session_id,
+                    r.five_hour_pct,
+                    r.weekly_pct,
+                    r.auto_resume,
+                    r.paused_window,
+                    r.paused_until,
+                    r.pause_at_turn_end,
+                    r.suspended_five_until,
+                    r.suspended_weekly_until,
+                    r.warned_five_reset,
+                    r.warned_weekly_reset
+                ],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn usage_rule_delete(&self, session_id: &str) -> Result<()> {
+        self.conn().execute("DELETE FROM usage_rules WHERE session_id = ?1", [session_id]).map_err(err)?;
         Ok(())
     }
 
@@ -685,6 +786,38 @@ mod tests {
         assert_eq!(user_version(&path), 2);
         let y: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'y'", [], |r| r.get(0)).unwrap();
         assert_eq!(y, 0);
+    }
+
+    #[test]
+    fn usage_rules_round_trip_and_go_away_with_their_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        store.insert_owned_conversation("p1", "s1", "/Users/dev/x", None, "default").unwrap();
+        store.insert_owned_conversation("p1", "s2", "/Users/dev/x", None, "default").unwrap();
+        assert_eq!(store.usage_rule_get("s1").unwrap(), None);
+        let rule = UsageRule {
+            session_id: "s1".into(),
+            weekly_pct: Some(80),
+            auto_resume: true,
+            paused_window: Some("weekly".into()),
+            paused_until: Some(1_796_436_000),
+            warned_weekly_reset: Some(1_796_436_000),
+            ..Default::default()
+        };
+        store.usage_rule_set(&rule).unwrap();
+        assert_eq!(store.usage_rule_get("s1").unwrap(), Some(rule.clone()));
+        let changed = UsageRule { paused_window: None, paused_until: None, suspended_weekly_until: Some(5), ..rule.clone() };
+        store.usage_rule_set(&changed).unwrap();
+        assert_eq!(store.usage_rule_get("s1").unwrap(), Some(changed.clone()));
+        store.usage_rule_set(&UsageRule { session_id: "s2".into(), five_hour_pct: Some(50), ..Default::default() }).unwrap();
+        assert_eq!(store.usage_rule_list().unwrap().len(), 2);
+        store.delete_conversation("s1").unwrap();
+        assert_eq!(store.usage_rule_get("s1").unwrap(), None);
+        store.set_conversation_archived("s2", true).unwrap();
+        assert_eq!(store.usage_rule_get("s2").unwrap(), None);
+        store.usage_rule_set(&UsageRule { session_id: "s2".into(), five_hour_pct: Some(50), ..Default::default() }).unwrap();
+        store.usage_rule_delete("s2").unwrap();
+        assert!(store.usage_rule_list().unwrap().is_empty());
     }
 
     #[test]
