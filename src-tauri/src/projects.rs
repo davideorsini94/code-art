@@ -172,7 +172,7 @@ pub fn show_project_window(app: &AppHandle, project: &Project) -> Result<()> {
 
 /// Finestre di progetto aperte, esclusa `except`.
 fn other_project_windows(app: &AppHandle, except: &str) -> bool {
-    app.webview_windows().keys().any(|l| l.starts_with(PROJECT_PREFIX) && l != except)
+    app.windows().keys().any(|l| l.starts_with(PROJECT_PREFIX) && l != except)
 }
 
 /// `new_session`: aprire un progetto senza altre finestre di progetto aperte fa ripartire la sessione (i progetti
@@ -180,7 +180,7 @@ fn other_project_windows(app: &AppHandle, except: &str) -> bool {
 fn open_project_window(app: &AppHandle, project: &Project, new_session: bool) -> Result<()> {
     let store = app.state::<Store>();
     let label = window_label(&project.id);
-    if let Some(w) = app.get_webview_window(&label) {
+    if let Some(w) = app.get_window(&label) {
         let _ = w.unminimize();
         w.set_focus().map_err(|e| e.to_string())?;
     } else {
@@ -191,7 +191,7 @@ fn open_project_window(app: &AppHandle, project: &Project, new_session: bool) ->
     }
     store.set_open_flag(&project.id, true)?;
     start_watchers(app, project);
-    if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
+    if let Some(w) = app.get_window(WELCOME_LABEL) {
         let _ = w.close();
     }
     let _ = rebuild_menu(app);
@@ -211,7 +211,7 @@ pub fn start_watchers(app: &AppHandle, project: &Project) {
         let project = app.state::<Store>().get_project(&project.id).ok().flatten().unwrap_or(project);
         crate::fs_tree::watch_project(&app, &project);
         crate::claude::sessions::watch_project(&app, &project);
-        if app.get_webview_window(&window_label(&project.id)).is_none() {
+        if app.get_window(&window_label(&project.id)).is_none() {
             crate::fs_tree::unwatch_project(&app, &project.id);
             crate::claude::sessions::unwatch_project(&app, &project.id);
         }
@@ -219,7 +219,7 @@ pub fn start_watchers(app: &AppHandle, project: &Project) {
 }
 
 pub fn show_welcome_window(app: &AppHandle) -> Result<()> {
-    if let Some(w) = app.get_webview_window(WELCOME_LABEL) {
+    if let Some(w) = app.get_window(WELCOME_LABEL) {
         w.set_focus().map_err(|e| e.to_string())?;
     } else {
         build_window(app, WELCOME_LABEL, "Code Art").map_err(|e| e.to_string())?;
@@ -572,6 +572,34 @@ pub fn project_setting_set(window: Webview, store: State<Store>, key: String, va
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_lookups_survive_child_webviews() {
+        // con una WebView figlia (il browser interno) Tauri non considera più la finestra una WebviewWindow:
+        // `get_webview_window`/`webview_windows` non la trovano e la finestra sembrerebbe chiusa
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let text = std::fs::read_to_string(&p).unwrap();
+                    let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+                    for banned in ["get_webview_window(", "webview_windows("] {
+                        let hits = code.matches(banned).count() - usize::from(p.ends_with("projects.rs")) * banned_in_this_test(banned);
+                        assert_eq!(hits, 0, "{}: usa get_window/windows al posto di {banned}", p.display());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Le occorrenze dentro questo stesso test (le stringhe sopra).
+    fn banned_in_this_test(banned: &str) -> usize {
+        include_str!("projects.rs").split("fn window_lookups_survive_child_webviews").nth(1).map(|t| t.split("fn banned_in_this_test").next().unwrap_or("").matches(banned).count()).unwrap_or(0)
+    }
+
     #[test]
     fn menu_shortcuts_map_only_to_known_keys() {
         assert_eq!(super::menu_key("key:palette-files"), Some("palette-files"));
