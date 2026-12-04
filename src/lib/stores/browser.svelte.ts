@@ -63,6 +63,13 @@ class BrowserStore {
     void this.catchUp()
   }
 
+  /** Porta in primo piano la scheda che mostra già `url` (anche con query o percorso in più), se no la apre. */
+  async reveal(url: string) {
+    const open = editor.tabs.find((t) => t.browser?.url?.startsWith(url))
+    if (open) editor.active = open.key
+    else await this.open(url)
+  }
+
   /** Gli eventi `browser:state` arrivati prima che la scheda fosse nell'editor sono andati persi: si rilegge lo
    *  stato di tutte le schede dal core. */
   private async catchUp() {
