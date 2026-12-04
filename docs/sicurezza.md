@@ -64,6 +64,15 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
     nella stessa sessione dell'utente (anche claude.ai). Accettato, come nel browser di Claude Code; ogni uso passa
     dal permesso dello strumento secondo la modalità della conversazione. I contenuti delle pagine arrivano a
     Claude come dati non fidati.
+  - **Strumenti di Claude** (`browser::agent`, server MCP «sdk» `codeart` sullo stdin/stdout della CLI, nessuna porta):
+    agiscono solo sulle schede della finestra del progetto della conversazione (una scheda di un'altra finestra →
+    errore), accettano solo URL `http(s)` e passano dalla guardia del browser. Lo script degli strumenti
+    (`js/agent.js`) gira nel mondo JavaScript isolato «codeart», che la pagina non vede; la console si raccoglie con
+    `js/console.js` nel mondo della pagina. `browser_eval` esegue codice nella pagina (permesso dello strumento).
+    Test: `browser::agent::tests`, `browser::mcp::tests`, `src/lib/browser/agent-js.test.ts`.
+  - **Sovrapposizioni**: la pagina web è una vista nativa sopra quella dell'app; palette, menu, dialoghi, avvisi e
+    suggerimenti che cadono nel suo spazio la sostituiscono con un'istantanea (`src/lib/browser/overlay.svelte.ts`),
+    così un dialogo dell'app non resta mai nascosto sotto una pagina web.
 - **Confinamento dei file**: i comandi `fs_*` e `pty_spawn` accettano solo percorsi assoluti dentro le
   cartelle del progetto della finestra chiamante (`fs_tree::ensure_inside`: canonicalizzazione, `..`,
   link simbolici e link pendenti che escono → errore `forbidden`). Test: `fs_write_outside_project_is_rejected`

@@ -197,3 +197,19 @@ si chiude, la WebView è nascosta. La posizione e la dimensione seguono lo spazi
 - Se e come ripristinare le schede browser al riavvio, seguendo quello che l'editor fa per i file.
 - La forma esatta della `control_response` a `mcp_message` (da verificare con la CLI vera e scrivere in
   `docs/claude-protocol.md`, come le altre parti del protocollo).
+
+## Scostamenti decisi durante la costruzione (2026-12-04)
+
+- **Input di Claude con eventi sintetici in JavaScript**, non con NSEvent nativi: un clic nativo può rendere la
+  WKWebView primo risponditore e togliere il fuoco al composer. Enter (invio del modulo), Tab (fuoco successivo),
+  Backspace e ⌘A hanno l'azione predefinita fatta dallo script. Limite: i siti che accettano solo eventi
+  «veri» (popup aperti da un clic, selettori di file) possono non reagire.
+- **Popup con dimensioni** (`window.open` con `width`/`height`, come il login Google) → finestra popup che
+  condivide la configurazione della scheda d'origine; **`target=_blank` senza dimensioni** → nuova scheda interna.
+- **Scorciatoie con il fuoco nella pagina web**: menu nativo «Vista» (⌘P, ⌘⇧P, ⌘K, ⌘T nuova scheda browser,
+  ⌘L barra dell'indirizzo). ⌘W resta «Chiudi finestra» come nel resto dell'app.
+- Testo nella barra dell'indirizzo che non è un indirizzo → ricerca DuckDuckGo.
+- I comandi Tauri dell'app prendono la `Webview` chiamante e non più la `WebviewWindow`: con una WebView figlia
+  Tauri non considera più la finestra una `WebviewWindow` e rifiuterebbe i comandi.
+- Screenshot di Claude in JPEG.
+
