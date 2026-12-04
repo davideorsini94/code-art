@@ -8,6 +8,8 @@ vi.mock('../lib/stores/browser.svelte', () => ({ browser: { reveal: (u: string) 
 const openExternal = vi.fn()
 vi.mock('../lib/external', () => ({ openExternal: (u: string) => openExternal(u) }))
 vi.mock('../lib/browser/overlay.svelte', () => ({ overlay: () => ({ destroy() {} }) }))
+const editor = vi.hoisted(() => ({ tabs: [] as { key: string; browser?: { url: string | null; title: string } }[] }))
+vi.mock('../lib/stores/editor.svelte', () => ({ editor }))
 
 import ArtifactsButton from './ArtifactsButton.svelte'
 
@@ -34,7 +36,7 @@ describe('ArtifactsButton', () => {
     expect(btn.textContent).toContain('2')
     await fireEvent.click(btn)
     const rows = screen.getAllByRole('menuitem')
-    expect(rows.map((r) => r.textContent?.trim().split(/\s+/)[0])).toEqual(['Artifact', 'Presentazione'])
+    expect(rows.map((r) => r.textContent?.trim().split(/\s+/)[0])).toEqual(['Senza', 'Presentazione'])
     expect(rows[0].textContent).toContain('RFPMDnHp')
     await fireEvent.click(rows[1])
     expect(reveal).toHaveBeenCalledWith(A)
@@ -51,5 +53,14 @@ describe('ArtifactsButton', () => {
     expect(screen.getByRole('menu')).toBeTruthy()
     await fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('an artifact without a title in the conversation takes the title of its page open in the internal browser', async () => {
+    editor.tabs = [{ key: 'browser:browser-1', browser: { url: `${B}?v=2`, title: 'Dashboard avanzamento Jarvis | Claude' } }]
+    render(ArtifactsButton, { items })
+    await fireEvent.click(screen.getByRole('button', { name: /Artifact della conversazione/ }))
+    expect(screen.getAllByRole('menuitem')[0].textContent).toContain('Dashboard avanzamento Jarvis')
+    expect(screen.getAllByRole('menuitem')[0].textContent).not.toContain('Claude')
+    editor.tabs = [{ key: 'browser:browser-1', browser: { url: B, title: 'Claude' } }]
   })
 })
