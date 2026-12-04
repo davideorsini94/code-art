@@ -13,7 +13,9 @@ const browserCreate = vi.fn<(url: string) => Promise<BrowserTab>>()
 const browserClose = vi.fn(async (_id: string) => {})
 const browserGo = vi.fn(async (_id: string, _t: string) => {})
 const browserActivate = vi.fn(async (_id: string | null) => {})
+const browserTabs = vi.fn(async (): Promise<BrowserTab[]> => [])
 vi.mock('../ipc', () => ({
+  browserTabs: () => browserTabs(),
   browserActivate: (id: string | null) => browserActivate(id),
   browserCreate: (url: string) => browserCreate(url),
   browserClose: (id: string) => browserClose(id),
@@ -46,6 +48,13 @@ describe('browser store', () => {
     expect(editor.active).toBe('browser:browser-1')
     expect(editor.activeTab?.browser).toMatchObject({ id: 'browser-1', url: 'https://claude.ai', loading: true })
     expect(editor.activeTab?.name).toBe('claude.ai')
+  })
+
+  it('what the page did before the tab was in the editor is not lost (events that came too early)', async () => {
+    browserTabs.mockResolvedValueOnce([tab({ title: 'Claude', loading: false, url: 'https://claude.ai/new' })])
+    await browser.open('claude.ai')
+    await settle()
+    expect(editor.activeTab?.browser).toMatchObject({ title: 'Claude', loading: false, url: 'https://claude.ai/new' })
   })
 
   it('state events update the tab: title becomes its name', async () => {

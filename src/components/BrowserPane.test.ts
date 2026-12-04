@@ -141,8 +141,8 @@ describe('BrowserPane', () => {
   })
 
   it('an overlay that goes away before the snapshot is ready never leaves the page hidden', async () => {
-    let finish: (b: Uint8Array) => void = () => {}
-    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array>((r) => (finish = r)))
+    let finish: (b: Uint8Array<ArrayBuffer>) => void = () => {}
+    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array<ArrayBuffer>>((r) => (finish = r)))
     render(BrowserPane, { tab: tab(), active: true })
     resize?.()
     await tick()
@@ -163,7 +163,7 @@ describe('BrowserPane', () => {
 
   it('a snapshot that does not come back in time does not keep the page over the overlay', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
-    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array>(() => {}))
+    ipc.browserSnapshot.mockImplementationOnce(() => new Promise<Uint8Array<ArrayBuffer>>(() => {}))
     render(BrowserPane, { tab: tab(), active: true })
     resize?.()
     await vi.advanceTimersByTimeAsync(10)

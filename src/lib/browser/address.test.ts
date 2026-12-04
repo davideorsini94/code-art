@@ -13,6 +13,14 @@ describe('normalizeAddress', () => {
     expect(normalizeAddress('  https://claude.ai/artifact/x  ')).toBe('https://claude.ai/artifact/x')
   })
 
+  it('hosts with a port and local network addresses are addresses, not searches', () => {
+    expect(normalizeAddress('example.com:8443')).toBe('https://example.com:8443')
+    expect(normalizeAddress('myapp.localhost:3000/x')).toBe('http://myapp.localhost:3000/x')
+    expect(normalizeAddress('192.168.1.20:3000')).toBe('http://192.168.1.20:3000')
+    expect(normalizeAddress('0.0.0.0:8000')).toBe('http://0.0.0.0:8000')
+    expect(normalizeAddress('mailto:x@example.com')).toBe('https://duckduckgo.com/?q=mailto%3Ax%40example.com')
+  })
+
   it('anything that is not an address becomes a search', () => {
     expect(normalizeAddress('come si fa x')).toBe('https://duckduckgo.com/?q=come%20si%20fa%20x')
     expect(normalizeAddress('svelte')).toBe('https://duckduckgo.com/?q=svelte')

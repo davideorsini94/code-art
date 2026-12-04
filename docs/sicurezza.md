@@ -56,6 +56,12 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
   - **Niente IPC**: le capability sono legate alle WebView dell'app (`"webviews": ["proj-*"]`, `["welcome"]`), non
     alle finestre (una capability per finestra varrebbe anche per le WebView del browser), e nessuna ha `remote`.
     Test: `no_capability_reaches_browser_webviews`, `browser_labels_are_not_project_window_labels`.
+  - **Niente script dell'app nelle pagine**: Tauri mette in ogni WebView il ponte IPC (`__TAURI_INTERNALS__`) e gli
+    script dei plugin (dialog sostituisce `confirm`/`alert`, opener intercetta i link). Le schede nascono su
+    `about:blank`, poi `strip_app_scripts` toglie tutti gli script e il gestore dei messaggi `ipc` (anche nei popup,
+    che condividono il controller) e rimette solo `js/console.js`; solo dopo si carica il sito. L'opener non
+    intercetta più i link nemmeno nella pagina dell'app (`open_js_links_on_click(false)`: i link passano da
+    `links.ts`/`openExternal`). Test: `browser_pages_get_none_of_the_app_scripts`.
   - **Guardia propria** (`browser::guard::allow_browser_navigation`): `http(s)` tranne l'origine dell'app (anche
     il server di Vite in sviluppo), e per gli iframe `about:blank`/`about:srcdoc`, `data:` (origine opaca) e `blob:`
     di un'origine web; rifiutati `tauri:`, `ipc:`, `asset:`, `file:`, `javascript:`, `blob:` dell'app e gli schemi
