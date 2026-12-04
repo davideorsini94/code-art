@@ -405,7 +405,7 @@ Se il turno viene interrotto mentre una richiesta è pendente, la CLI invia:
 
 L'host deve chiudere il dialogo corrispondente e **non** rispondere più a quel `request_id` (`control-misc.jsonl`).
 
-### 5.6 Server MCP dell'host (strumenti del browser interno)
+### 5.6 Server MCP dell'host (strumenti del browser interno e dei limiti d'uso)
 
 Verificato con la CLI 2.1.335 (2026-12-04), account reale, `--no-session-persistence`. Con
 
@@ -544,6 +544,23 @@ Altri messaggi di controllo verificati:
   In tempo reale lo stesso calcolo si fa su ogni `stream_event message_start.message.usage`.
   Valore esatto (come `/context`): control request `get_context_usage` → `totalTokens`, `maxTokens`, `percentage`.
 - `modelUsage` è cumulativo per la vita del processo (dopo `set_model` contiene due modelli).
+
+### 9.1 Limiti d'uso dell'account (`rate_limit_event`, `/usage`)
+
+Verificato con la CLI 2.1.335 (2026-12-04), `--no-session-persistence`.
+
+- `rate_limit_event` (`ClaudeEvent::RateLimit`: finestre `five_hour`, `seven_day`, `seven_day_<modello>` con
+  `utilization` 0–1 e `resets_at` in secondi Unix) arriva **una sola volta per processo**, dopo la prima risposta: in
+  tre turni con molte chiamate di strumenti è arrivato un solo evento. Non basta per seguire un lavoro lungo.
+- `claude -p /usage --no-session-persistence --output-format json` risponde subito con i dati aggiornati **senza
+  consumare** (`num_turns: 0`, costo 0). Il campo `result` è testo, una riga per limite:
+  `Current session: 27% used · resets Dec 4 at 8:29pm (Europe/Rome)`,
+  `Current week (all models): 88% used · resets …`, `Current week (<modello>): 29% used · resets …`.
+  Ore nel fuso locale; la data può mancare (`8pm`, `8:29pm` = oggi o domani).
+- In Code Art (`src-tauri/src/limits/`): il controllore legge `/usage` ogni 3 minuti mentre lavora una conversazione
+  con una regola, e al bisogno per lo strumento `usage_limits` (dato più vecchio di 60 s); ogni `rate_limit_event`
+  aggiorna la stessa lettura. «Settimanale» = il più alto dei `Current week (...)`. I messaggi che Code Art manda a
+  Claude (avviso vicino alla soglia, ripresa) iniziano con `[Code Art]`: il lettore della storia li riconosce da lì.
 
 ---
 

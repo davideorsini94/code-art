@@ -6,6 +6,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import UsageLine from './UsageLine.svelte'
+  import LimitsChip from './LimitsChip.svelte'
   import { onDestroy, tick } from 'svelte'
   import { chat } from '../lib/stores/chat.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -378,6 +379,7 @@
     <!-- limiti di utilizzo sulla stessa riga delle pillole; con la colonna troppo stretta vanno a capo (con quello che
          li segue), senza tagliarsi -->
     <span class="usage-slot"><UsageLine /></span>
+    <LimitsChip sessionId={conv.sessionId} />
     <span class="grow"></span>
     {#if pct !== null}
       <span class="ring" use:tooltip={`Contesto usato: ${pct}%`} role="img" aria-label="Contesto usato: {pct}%">

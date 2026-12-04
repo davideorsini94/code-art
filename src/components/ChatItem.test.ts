@@ -33,6 +33,16 @@ afterEach(() => {
 })
 
 describe('ChatItem', () => {
+  it('a Code Art message (live notice or read back from the session file) is a notice, not your bubble', () => {
+    const { container } = render(ChatItem, { row: row({ kind: 'user', id: 'u', text: '[Code Art] Limite settimanale al 76% (soglia 80%): chiudi il lavoro in corso.', images: [] }), sessionId: 's' })
+    const note = screen.getByRole('note')
+    expect(note.textContent).toContain('Code Art')
+    expect(note.textContent).toContain('Limite settimanale al 76% (soglia 80%): chiudi il lavoro in corso.')
+    expect(note.textContent).not.toContain('[Code Art]')
+    expect(container.querySelector('.msg.me')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Modifica/ })).toBeNull()
+  })
+
   it('assistant markdown is sanitised and links go to the system browser', async () => {
     const { container } = render(ChatItem, { row: row({ kind: 'assistant', id: 'a', text: '<img src=x onerror=alert(1)>\n\n<script>x</script>\n\n[sito](https://example.com) [x](javascript:alert(1))' }), sessionId: 's' })
     expect(container.innerHTML).not.toContain('onerror')

@@ -18,6 +18,7 @@
   import { palette } from './lib/palette/state.svelte'
   import { hooks } from './lib/palette/search'
   import { browser } from './lib/stores/browser.svelte'
+  import { limits } from './lib/stores/limits.svelte'
   import { runMenuKey, type MenuKey } from './lib/menukeys'
   import { listenProject } from './lib/events'
   import { conversations } from './lib/stores/conversations.svelte'
@@ -53,6 +54,7 @@
       void chat.start(p.id)
       void conversations.start(p.id)
       void browser.start(p.id)
+      void limits.start(p.id)
       // scorciatoie dal menu nativo (valgono anche con la tastiera in una pagina del browser interno)
       void listenProject<MenuKey>('menu:key', p.id, (ev) => runMenuKey(ev.payload)).then((u) => (unlistenMenu = u))
       void ssh.init()
@@ -62,6 +64,7 @@
       chat.stop()
       conversations.stop()
       browser.stop()
+      limits.stop()
       unlistenMenu?.()
     }
   })
