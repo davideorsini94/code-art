@@ -18,7 +18,7 @@ use crate::ssh::{self, keychain, Secrets};
 use std::sync::Arc;
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 /// Voci di cronologia tenute per connessione.
 pub const HISTORY_KEEP: usize = 200;
@@ -274,13 +274,13 @@ fn now_ms() -> i64 {
 }
 
 #[tauri::command]
-pub async fn db_connections(app: AppHandle, window: WebviewWindow) -> Result<Vec<DbConnection>, String> {
+pub async fn db_connections(app: AppHandle, window: Webview) -> Result<Vec<DbConnection>, String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || list_connections(&store, &DbKeychain)).await
 }
 
 #[tauri::command]
-pub async fn db_connection_save(app: AppHandle, window: WebviewWindow, input: DbConnectionInput) -> Result<DbConnection, String> {
+pub async fn db_connection_save(app: AppHandle, window: Webview, input: DbConnectionInput) -> Result<DbConnection, String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || {
         let known = |id: &str| Ok(ssh::find_server(&store, ssh::read_user_config().as_deref(), id).is_ok());
@@ -290,7 +290,7 @@ pub async fn db_connection_save(app: AppHandle, window: WebviewWindow, input: Db
 }
 
 #[tauri::command]
-pub async fn db_connection_delete(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn db_connection_delete(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     let mongo_sessions = app.state::<Arc<mongo::MongoSessions>>().inner().clone();
@@ -307,19 +307,19 @@ pub async fn db_connection_delete(app: AppHandle, window: WebviewWindow, id: Str
 
 /// Salva la password nel Portachiavi; non torna mai alla WebView.
 #[tauri::command]
-pub async fn db_password_set(app: AppHandle, window: WebviewWindow, id: String, password: String) -> Result<(), String> {
+pub async fn db_password_set(app: AppHandle, window: Webview, id: String, password: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || set_password(&store, &DbKeychain, &id, &password)).await
 }
 
 #[tauri::command]
-pub async fn db_password_clear(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn db_password_clear(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || clear_password(&store, &DbKeychain, &id)).await
 }
 
 #[tauri::command]
-pub async fn db_history(app: AppHandle, window: WebviewWindow, id: String) -> Result<Vec<HistoryEntry>, String> {
+pub async fn db_history(app: AppHandle, window: Webview, id: String) -> Result<Vec<HistoryEntry>, String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || {
         ensure_known(&store, &id)?;
@@ -329,7 +329,7 @@ pub async fn db_history(app: AppHandle, window: WebviewWindow, id: String) -> Re
 }
 
 #[tauri::command]
-pub async fn db_history_add(app: AppHandle, window: WebviewWindow, id: String, text: String) -> Result<(), String> {
+pub async fn db_history_add(app: AppHandle, window: Webview, id: String, text: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     crate::projects::off_main(move || history_add(&store, &id, &text, now_ms())).await
 }
@@ -337,7 +337,7 @@ pub async fn db_history_add(app: AppHandle, window: WebviewWindow, id: String, t
 /// Connette (sessione condivisa da tutte le finestre; lo stato arriva con `db:state`). Già connessa o in
 /// connessione: `Ok` subito. `Err("auth")` = serve la password. Con un server SSH, deve essere già connesso.
 #[tauri::command]
-pub async fn db_connect(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn db_connect(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     let mongo_sessions = app.state::<Arc<mongo::MongoSessions>>().inner().clone();
@@ -363,7 +363,7 @@ pub async fn db_connect(app: AppHandle, window: WebviewWindow, id: String) -> Re
 }
 
 #[tauri::command]
-pub async fn db_disconnect(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn db_disconnect(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     let mongo_sessions = app.state::<Arc<mongo::MongoSessions>>().inner().clone();
@@ -379,7 +379,7 @@ pub async fn db_disconnect(app: AppHandle, window: WebviewWindow, id: String) ->
 
 /// Stato delle sessioni note in questo avvio (le altre sono `disconnected`).
 #[tauri::command]
-pub async fn db_states(app: AppHandle, window: WebviewWindow) -> Result<Vec<ssh::conn::StateEvent>, String> {
+pub async fn db_states(app: AppHandle, window: Webview) -> Result<Vec<ssh::conn::StateEvent>, String> {
     ssh::trusted_store(&app, &window)?;
     let mut all = app.state::<Arc<pg::Sessions>>().states();
     all.extend(app.state::<Arc<mongo::MongoSessions>>().states());
@@ -390,14 +390,14 @@ pub async fn db_states(app: AppHandle, window: WebviewWindow) -> Result<Vec<ssh:
 
 /// Schemi, tabelle e viste della connessione (esclusi gli schemi di sistema).
 #[tauri::command]
-pub async fn db_pg_tree(app: AppHandle, window: WebviewWindow, id: String) -> Result<pg_query::PgTree, String> {
+pub async fn db_pg_tree(app: AppHandle, window: Webview, id: String) -> Result<pg_query::PgTree, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     pg_query::tree(&sessions, &id).await
 }
 
 #[tauri::command]
-pub async fn db_pg_columns(app: AppHandle, window: WebviewWindow, id: String, schema: String, table: String) -> Result<Vec<pg_query::PgColumn>, String> {
+pub async fn db_pg_columns(app: AppHandle, window: Webview, id: String, schema: String, table: String) -> Result<Vec<pg_query::PgColumn>, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     pg_query::columns(&sessions, &id, &schema, &table).await
@@ -406,7 +406,7 @@ pub async fn db_pg_columns(app: AppHandle, window: WebviewWindow, id: String, sc
 /// Anteprima leggibile delle istruzioni che le modifiche produrrebbero (valori inseriti solo per la lettura, mai
 /// eseguiti). Le colonne vengono dal catalogo del server; nomi sconosciuti o tabella senza chiave primaria = errore.
 #[tauri::command]
-pub async fn db_pg_preview_edits(app: AppHandle, window: WebviewWindow, id: String, schema: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<Vec<String>, String> {
+pub async fn db_pg_preview_edits(app: AppHandle, window: Webview, id: String, schema: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<Vec<String>, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     Ok(pg_edit::previews(&pg_edit::plan(&sessions, &id, &schema, &table, &edits).await?))
@@ -415,7 +415,7 @@ pub async fn db_pg_preview_edits(app: AppHandle, window: WebviewWindow, id: Stri
 /// Applica le modifiche: conferma nativa del core («Applica modifiche», «Annulla» predefinito) con il riepilogo, poi
 /// una sola transazione; ogni istruzione deve toccare esattamente una riga, altrimenti `ROLLBACK`.
 #[tauri::command]
-pub async fn db_pg_apply_edits(app: AppHandle, window: WebviewWindow, id: String, schema: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<pg_edit::ApplyResult, String> {
+pub async fn db_pg_apply_edits(app: AppHandle, window: Webview, id: String, schema: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<pg_edit::ApplyResult, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<pg::Sessions>>().inner().clone();
     // una transazione dell'utente aperta: rifiuto subito, prima del piano e della conferma (`execute` ricontrolla)
@@ -436,20 +436,20 @@ pub async fn db_pg_apply_edits(app: AppHandle, window: WebviewWindow, id: String
 
 /// Proprietari con tabelle e viste visibili alla connessione Oracle (esclusi gli schemi di sistema); stessa forma di `PgTree`.
 #[tauri::command]
-pub async fn db_ora_tree(app: AppHandle, window: WebviewWindow, id: String) -> Result<pg_query::PgTree, String> {
+pub async fn db_ora_tree(app: AppHandle, window: Webview, id: String) -> Result<pg_query::PgTree, String> {
     ssh::trusted_store(&app, &window)?;
     ora_query::tree(app.state::<Arc<ora::OraSessions>>().inner(), &id).await
 }
 
 #[tauri::command]
-pub async fn db_ora_columns(app: AppHandle, window: WebviewWindow, id: String, owner: String, table: String) -> Result<Vec<ora_query::OraColumn>, String> {
+pub async fn db_ora_columns(app: AppHandle, window: Webview, id: String, owner: String, table: String) -> Result<Vec<ora_query::OraColumn>, String> {
     ssh::trusted_store(&app, &window)?;
     ora_query::columns(app.state::<Arc<ora::OraSessions>>().inner(), &id, &owner, &table).await
 }
 
 /// Come `db_pg_preview_edits`, per Oracle: colonne e tipi dal catalogo, valori inseriti solo per la lettura.
 #[tauri::command]
-pub async fn db_ora_preview_edits(app: AppHandle, window: WebviewWindow, id: String, owner: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<Vec<String>, String> {
+pub async fn db_ora_preview_edits(app: AppHandle, window: Webview, id: String, owner: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<Vec<String>, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<ora::OraSessions>>().inner().clone();
     Ok(pg_edit::previews(&ora_edit::plan(&sessions, &id, &owner, &table, &edits).await?))
@@ -458,7 +458,7 @@ pub async fn db_ora_preview_edits(app: AppHandle, window: WebviewWindow, id: Str
 /// Come `db_pg_apply_edits`, per Oracle: conferma nativa del core, poi una transazione esplicita nel thread della
 /// sessione; ogni istruzione deve toccare esattamente una riga, altrimenti `ROLLBACK`.
 #[tauri::command]
-pub async fn db_ora_apply_edits(app: AppHandle, window: WebviewWindow, id: String, owner: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<pg_edit::ApplyResult, String> {
+pub async fn db_ora_apply_edits(app: AppHandle, window: Webview, id: String, owner: String, table: String, edits: Vec<pg_edit::RowEdit>) -> Result<pg_edit::ApplyResult, String> {
     ssh::trusted_store(&app, &window)?;
     let sessions = app.state::<Arc<ora::OraSessions>>().inner().clone();
     let stmts = ora_edit::plan(&sessions, &id, &owner, &table, &edits).await?;
@@ -469,7 +469,7 @@ pub async fn db_ora_apply_edits(app: AppHandle, window: WebviewWindow, id: Strin
 /// Esegue un testo SQL. `UPDATE`/`DELETE` senza `WHERE`, `DROP` e `TRUNCATE` (controllo lessicale di aiuto) chiedono
 /// prima una conferma nativa del core (titolo fisso, «Annulla» predefinito): rifiutata = `Err("annullato")`, nulla eseguito.
 #[tauri::command]
-pub async fn db_query(app: AppHandle, window: WebviewWindow, id: String, text: String) -> Result<pg_query::QueryResult, String> {
+pub async fn db_query(app: AppHandle, window: Webview, id: String, text: String) -> Result<pg_query::QueryResult, String> {
     let store = ssh::trusted_store(&app, &window)?;
     let oracle = is_oracle(store, &id).await?;
     let flags = if oracle { ora_query::destructive(&text) } else { pg_query::destructive(&text) };
@@ -505,7 +505,7 @@ async fn is_oracle(store: Store, id: &str) -> Result<bool, String> {
 
 /// Pagina successiva di un risultato con cursore aperto.
 #[tauri::command]
-pub async fn db_query_more(app: AppHandle, window: WebviewWindow, result_id: u64) -> Result<pg_query::QueryPage, String> {
+pub async fn db_query_more(app: AppHandle, window: Webview, result_id: u64) -> Result<pg_query::QueryPage, String> {
     ssh::trusted_store(&app, &window)?;
     if mongo::is_mongo_result(result_id) {
         return app.state::<Arc<mongo::MongoSessions>>().more(result_id).await;
@@ -518,7 +518,7 @@ pub async fn db_query_more(app: AppHandle, window: WebviewWindow, result_id: u64
 }
 
 #[tauri::command]
-pub async fn db_query_close(app: AppHandle, window: WebviewWindow, result_id: u64) -> Result<(), String> {
+pub async fn db_query_close(app: AppHandle, window: Webview, result_id: u64) -> Result<(), String> {
     ssh::trusted_store(&app, &window)?;
     if mongo::is_mongo_result(result_id) {
         app.state::<Arc<mongo::MongoSessions>>().close(result_id);
@@ -535,11 +535,11 @@ pub async fn db_query_close(app: AppHandle, window: WebviewWindow, result_id: u6
 /// dal selettore nativo di salvataggio; annullato = `Ok(None)` (il cursore resta com'è). Consuma il cursore: dopo,
 /// il risultato è chiuso (`hasMore = false` per la WebView).
 #[tauri::command]
-pub async fn db_export(app: AppHandle, window: WebviewWindow, result_id: u64, format: export::Format) -> Result<Option<export::Exported>, String> {
+pub async fn db_export(app: AppHandle, window: Webview, result_id: u64, format: export::Format) -> Result<Option<export::Exported>, String> {
     use tauri_plugin_dialog::DialogExt;
     ssh::trusted_store(&app, &window)?;
     let (label, exts) = format.filter();
-    let dialog = app.dialog().file().set_title("Esporta il risultato").set_parent(&window).set_file_name(format.file_name()).add_filter(label, exts);
+    let dialog = app.dialog().file().set_title("Esporta il risultato").set_parent(&window.window()).set_file_name(format.file_name()).add_filter(label, exts);
     let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file()).await.map_err(|e| e.to_string())?;
     let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     let rows = if ora_query::is_ora_result(result_id) {
@@ -555,7 +555,7 @@ pub async fn db_export(app: AppHandle, window: WebviewWindow, result_id: u64, fo
 
 /// Annulla la query in corso sulla connessione (Postgres: `CancelToken`, stesso TLS; Oracle: `break_execution`).
 #[tauri::command]
-pub async fn db_query_cancel(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn db_query_cancel(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = ssh::trusted_store(&app, &window)?;
     if is_oracle(store, &id).await? {
         let ora_sessions = app.state::<Arc<ora::OraSessions>>().inner().clone();
@@ -567,7 +567,7 @@ pub async fn db_query_cancel(app: AppHandle, window: WebviewWindow, id: String) 
 }
 
 /// Conferma nativa del core (titolo fisso, «Annulla» predefinito); rifiutata = `Err("annullato")`.
-async fn confirm_native(app: &AppHandle, window: &WebviewWindow, title: &'static str, message: String, action: &'static str) -> Result<(), String> {
+async fn confirm_native(app: &AppHandle, window: &Webview, title: &'static str, message: String, action: &'static str) -> Result<(), String> {
     let confirm = crate::git::write::NativeConfirm { app: app.clone(), window: window.clone() };
     let ok = crate::projects::off_main(move || {
         use crate::git::write::Confirm;
@@ -579,7 +579,7 @@ async fn confirm_native(app: &AppHandle, window: &WebviewWindow, title: &'static
 
 /// Database e collezioni della connessione MongoDB.
 #[tauri::command]
-pub async fn db_mongo_tree(app: AppHandle, window: WebviewWindow, id: String) -> Result<Vec<mongo::MongoDb>, String> {
+pub async fn db_mongo_tree(app: AppHandle, window: Webview, id: String) -> Result<Vec<mongo::MongoDb>, String> {
     ssh::trusted_store(&app, &window)?;
     app.state::<Arc<mongo::MongoSessions>>().tree(&id).await
 }
@@ -590,7 +590,7 @@ pub async fn db_mongo_tree(app: AppHandle, window: WebviewWindow, id: String) ->
 #[allow(clippy::too_many_arguments)] // i parametri arrivano piatti dalla WebView
 pub async fn db_mongo_find(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     id: String,
     db: String,
     coll: String,
@@ -604,7 +604,7 @@ pub async fn db_mongo_find(
 
 /// Aggregazione (pipeline = array JSON di stadi). Con `$out`/`$merge`: conferma nativa «La pipeline scrive dati».
 #[tauri::command]
-pub async fn db_mongo_aggregate(app: AppHandle, window: WebviewWindow, id: String, db: String, coll: String, pipeline: String) -> Result<pg_query::QueryResult, String> {
+pub async fn db_mongo_aggregate(app: AppHandle, window: Webview, id: String, db: String, coll: String, pipeline: String) -> Result<pg_query::QueryResult, String> {
     ssh::trusted_store(&app, &window)?;
     let stages = mongo::parse_pipeline(&pipeline)?;
     if mongo::pipeline_writes(&stages) {
@@ -617,7 +617,7 @@ pub async fn db_mongo_aggregate(app: AppHandle, window: WebviewWindow, id: Strin
 /// Sostituisce il documento con quell'`_id` (esattamente uno). `doc_json` deve essere un oggetto; il suo `_id`, se
 /// c'è, deve coincidere. Conferma nativa «Modifica documento».
 #[tauri::command]
-pub async fn db_mongo_replace(app: AppHandle, window: WebviewWindow, id: String, db: String, coll: String, id_json: String, doc_json: String) -> Result<(), String> {
+pub async fn db_mongo_replace(app: AppHandle, window: Webview, id: String, db: String, coll: String, id_json: String, doc_json: String) -> Result<(), String> {
     ssh::trusted_store(&app, &window)?;
     let key = mongo::parse_value("_id non valido", &id_json)?;
     let doc = mongo::parse_document("Documento non valido", &doc_json, false)?;
@@ -635,7 +635,7 @@ pub async fn db_mongo_replace(app: AppHandle, window: WebviewWindow, id: String,
 
 /// Inserisce un documento; restituisce il suo `_id` (JSON esteso canonico). Conferma nativa «Modifica documento».
 #[tauri::command]
-pub async fn db_mongo_insert(app: AppHandle, window: WebviewWindow, id: String, db: String, coll: String, doc_json: String) -> Result<String, String> {
+pub async fn db_mongo_insert(app: AppHandle, window: Webview, id: String, db: String, coll: String, doc_json: String) -> Result<String, String> {
     ssh::trusted_store(&app, &window)?;
     let doc = mongo::parse_document("Documento non valido", &doc_json, false)?;
     let sessions = app.state::<Arc<mongo::MongoSessions>>().inner().clone();
@@ -647,7 +647,7 @@ pub async fn db_mongo_insert(app: AppHandle, window: WebviewWindow, id: String, 
 
 /// Elimina il documento con quell'`_id` (esattamente uno). Conferma nativa «Elimina documento».
 #[tauri::command]
-pub async fn db_mongo_delete(app: AppHandle, window: WebviewWindow, id: String, db: String, coll: String, id_json: String) -> Result<(), String> {
+pub async fn db_mongo_delete(app: AppHandle, window: Webview, id: String, db: String, coll: String, id_json: String) -> Result<(), String> {
     ssh::trusted_store(&app, &window)?;
     let key = mongo::parse_value("_id non valido", &id_json)?;
     let sessions = app.state::<Arc<mongo::MongoSessions>>().inner().clone();

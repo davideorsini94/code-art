@@ -797,7 +797,7 @@ impl Transfers {
 // ---------- comandi ----------
 
 use crate::fs_tree::{ensure_inside, roots_of, writable_roots_for_label};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 struct Prepared {
     project_id: String,
@@ -805,7 +805,7 @@ struct Prepared {
     conns: Arc<super::conn::Connections>,
 }
 
-fn prepare(app: &AppHandle, window: &WebviewWindow, id: &str) -> Result<(Prepared, crate::store::Store), String> {
+fn prepare(app: &AppHandle, window: &Webview, id: &str) -> Result<(Prepared, crate::store::Store), String> {
     let store = super::trusted_store(app, window)?;
     let project_id = crate::projects::window_project_id(window)?;
     let server = super::find_server(&store, super::read_user_config().as_deref(), id)?;
@@ -828,7 +828,7 @@ fn remote_path(p: &Prepared, path: &str) -> Result<String, String> {
 /// Carica file e cartelle del progetto in `remote_dir` sul server; restituisce l'id del trasferimento
 /// (avanzamento su `ssh:transfer`). Ogni sorgente deve stare dentro il progetto della finestra.
 #[tauri::command]
-pub async fn ssh_upload(app: AppHandle, window: WebviewWindow, id: String, local_paths: Vec<String>, remote_dir: String) -> Result<String, String> {
+pub async fn ssh_upload(app: AppHandle, window: Webview, id: String, local_paths: Vec<String>, remote_dir: String) -> Result<String, String> {
     let (p, store) = prepare(&app, &window, &id)?;
     let roots = roots_of(&window, &store).map_err(|e| e.message)?;
     if local_paths.is_empty() {
@@ -848,7 +848,7 @@ pub async fn ssh_upload(app: AppHandle, window: WebviewWindow, id: String, local
 
 /// Scarica file e cartelle del server in `local_dir` (dentro il progetto); restituisce l'id del trasferimento.
 #[tauri::command]
-pub async fn ssh_download(app: AppHandle, window: WebviewWindow, id: String, remote_paths: Vec<String>, local_dir: String) -> Result<String, String> {
+pub async fn ssh_download(app: AppHandle, window: Webview, id: String, remote_paths: Vec<String>, local_dir: String) -> Result<String, String> {
     let (p, store) = prepare(&app, &window, &id)?;
     let roots = writable_roots_for_label(&store, window.label()).map_err(|e| e.message)?;
     if remote_paths.is_empty() {
@@ -868,7 +868,7 @@ pub async fn ssh_download(app: AppHandle, window: WebviewWindow, id: String, rem
 
 /// Annulla un trasferimento avviato da questa finestra; già finito o di un'altra finestra = nulla.
 #[tauri::command]
-pub fn ssh_transfer_cancel(window: WebviewWindow, transfers: tauri::State<'_, Arc<Transfers>>, transfer_id: String) -> Result<(), String> {
+pub fn ssh_transfer_cancel(window: Webview, transfers: tauri::State<'_, Arc<Transfers>>, transfer_id: String) -> Result<(), String> {
     let project_id = crate::projects::window_project_id(&window)?;
     transfers.cancel(&project_id, &transfer_id);
     Ok(())

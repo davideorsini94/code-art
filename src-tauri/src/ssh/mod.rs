@@ -12,7 +12,7 @@ use crate::fs_tree::FsError;
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 /// Dimensione massima di `~/.ssh/config` che si legge.
 const MAX_CONFIG_BYTES: u64 = 256 * 1024;
@@ -278,7 +278,7 @@ fn read_config_file(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-pub(crate) fn trusted_store(app: &AppHandle, window: &WebviewWindow) -> Result<Store, String> {
+pub(crate) fn trusted_store(app: &AppHandle, window: &Webview) -> Result<Store, String> {
     let project_id = crate::projects::window_project_id(window)?;
     let store = app.state::<Store>().inner().clone();
     crate::trust::ensure_project_trusted(&store, &project_id)?;
@@ -286,13 +286,13 @@ pub(crate) fn trusted_store(app: &AppHandle, window: &WebviewWindow) -> Result<S
 }
 
 #[tauri::command]
-pub async fn ssh_servers(app: AppHandle, window: WebviewWindow) -> Result<Vec<Server>, String> {
+pub async fn ssh_servers(app: AppHandle, window: Webview) -> Result<Vec<Server>, String> {
     let store = trusted_store(&app, &window)?;
     crate::projects::off_main(move || list_servers(&store, &Keychain, read_user_config().as_deref())).await
 }
 
 #[tauri::command]
-pub async fn ssh_server_save(app: AppHandle, window: WebviewWindow, input: ServerInput) -> Result<Server, String> {
+pub async fn ssh_server_save(app: AppHandle, window: Webview, input: ServerInput) -> Result<Server, String> {
     let store = trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
     crate::projects::off_main(move || {
@@ -304,7 +304,7 @@ pub async fn ssh_server_save(app: AppHandle, window: WebviewWindow, input: Serve
 }
 
 #[tauri::command]
-pub async fn ssh_server_delete(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn ssh_server_delete(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
     crate::projects::off_main(move || {
@@ -317,13 +317,13 @@ pub async fn ssh_server_delete(app: AppHandle, window: WebviewWindow, id: String
 
 /// Salva la password di un server nel Portachiavi; la password non torna mai alla WebView.
 #[tauri::command]
-pub async fn ssh_password_set(app: AppHandle, window: WebviewWindow, id: String, password: String) -> Result<(), String> {
+pub async fn ssh_password_set(app: AppHandle, window: Webview, id: String, password: String) -> Result<(), String> {
     let store = trusted_store(&app, &window)?;
     crate::projects::off_main(move || set_password(&store, &Keychain, read_user_config().as_deref(), &id, &password)).await
 }
 
 #[tauri::command]
-pub async fn ssh_password_clear(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn ssh_password_clear(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = trusted_store(&app, &window)?;
     crate::projects::off_main(move || clear_password(&store, &Keychain, read_user_config().as_deref(), &id)).await
 }
@@ -339,7 +339,7 @@ pub fn find_server(store: &Store, config_text: Option<&str>, id: &str) -> Result
 /// dialogo nativo sulla finestra chiamante (titolo fisso, "Annulla" predefinito). `Err("auth")`: serve una password.
 /// Già connesso o in connessione: `Ok` subito, lo stato arriva con l'evento `ssh:state`.
 #[tauri::command]
-pub async fn ssh_connect(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn ssh_connect(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let store = trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
@@ -352,7 +352,7 @@ pub async fn ssh_connect(app: AppHandle, window: WebviewWindow, id: String) -> R
                 .title(conn::NEW_HOST_TITLE)
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(conn::BTN_CANCEL.into(), conn::BTN_TRUST_HOST.into()))
-                .parent(&window)
+                .parent(&window.window())
                 .blocking_show_with_result();
             matches!(answer, MessageDialogResult::Custom(l) if l == conn::BTN_TRUST_HOST)
         };
@@ -362,7 +362,7 @@ pub async fn ssh_connect(app: AppHandle, window: WebviewWindow, id: String) -> R
 }
 
 #[tauri::command]
-pub async fn ssh_disconnect(app: AppHandle, window: WebviewWindow, id: String) -> Result<(), String> {
+pub async fn ssh_disconnect(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
     crate::projects::off_main(move || conns.disconnect(&id)).await
@@ -370,7 +370,7 @@ pub async fn ssh_disconnect(app: AppHandle, window: WebviewWindow, id: String) -
 
 /// Stato delle connessioni note in questo avvio (le altre sono `disconnected`).
 #[tauri::command]
-pub async fn ssh_states(app: AppHandle, window: WebviewWindow) -> Result<Vec<conn::StateEvent>, String> {
+pub async fn ssh_states(app: AppHandle, window: Webview) -> Result<Vec<conn::StateEvent>, String> {
     trusted_store(&app, &window)?;
     Ok(app.state::<Arc<conn::Connections>>().states())
 }
@@ -379,7 +379,7 @@ pub async fn ssh_states(app: AppHandle, window: WebviewWindow) -> Result<Vec<con
 /// eseguire uno script sulla sua connessione condivisa.
 async fn remote<T: Send + 'static>(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     id: String,
     f: impl FnOnce(&Server, fs::Runner) -> Result<T, FsError> + Send + 'static,
 ) -> Result<T, FsError> {
@@ -395,40 +395,40 @@ async fn remote<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub async fn ssh_home(app: AppHandle, window: WebviewWindow, id: String) -> Result<String, FsError> {
+pub async fn ssh_home(app: AppHandle, window: Webview, id: String) -> Result<String, FsError> {
     remote(app, window, id, |_, r| fs::home(r)).await
 }
 
 #[tauri::command]
-pub async fn ssh_list(app: AppHandle, window: WebviewWindow, id: String, dir: String) -> Result<fs::RemoteListing, FsError> {
+pub async fn ssh_list(app: AppHandle, window: Webview, id: String, dir: String) -> Result<fs::RemoteListing, FsError> {
     remote(app, window, id, move |_, r| fs::list(r, &fs::resolve(r, &dir)?)).await
 }
 
 #[tauri::command]
-pub async fn ssh_read(app: AppHandle, window: WebviewWindow, id: String, path: String) -> Result<fs::RemoteContent, FsError> {
+pub async fn ssh_read(app: AppHandle, window: Webview, id: String, path: String) -> Result<fs::RemoteContent, FsError> {
     remote(app, window, id, move |_, r| fs::read(r, &fs::resolve(r, &path)?)).await
 }
 
 /// `version` = quella letta (`size:mtime`); vuota = crea un file nuovo. Restituisce la nuova versione.
 #[tauri::command]
-pub async fn ssh_write(app: AppHandle, window: WebviewWindow, id: String, path: String, text: String, version: String) -> Result<String, FsError> {
+pub async fn ssh_write(app: AppHandle, window: Webview, id: String, path: String, text: String, version: String) -> Result<String, FsError> {
     remote(app, window, id, move |_, r| fs::write(r, &fs::resolve(r, &path)?, &text, &version)).await
 }
 
 #[tauri::command]
-pub async fn ssh_mkdir(app: AppHandle, window: WebviewWindow, id: String, path: String) -> Result<(), FsError> {
+pub async fn ssh_mkdir(app: AppHandle, window: Webview, id: String, path: String) -> Result<(), FsError> {
     remote(app, window, id, move |_, r| fs::mkdir(r, &fs::resolve(r, &path)?)).await
 }
 
 #[tauri::command]
-pub async fn ssh_rename(app: AppHandle, window: WebviewWindow, id: String, from: String, to: String) -> Result<(), FsError> {
+pub async fn ssh_rename(app: AppHandle, window: Webview, id: String, from: String, to: String) -> Result<(), FsError> {
     remote(app, window, id, move |_, r| fs::rename(r, &fs::resolve(r, &from)?, &fs::resolve(r, &to)?)).await
 }
 
 /// Elimina sul server dopo una conferma nativa del core (titolo fisso, "Annulla" predefinito): nessuna conferma passa
 /// dalla WebView.
 #[tauri::command]
-pub async fn ssh_delete(app: AppHandle, window: WebviewWindow, id: String, path: String) -> Result<(), FsError> {
+pub async fn ssh_delete(app: AppHandle, window: Webview, id: String, path: String) -> Result<(), FsError> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let dialogs = app.clone();
     let win = window.clone();
@@ -440,7 +440,7 @@ pub async fn ssh_delete(app: AppHandle, window: WebviewWindow, id: String, path:
                 .title(fs::DELETE_TITLE)
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(conn::BTN_CANCEL.into(), fs::BTN_DELETE.into()))
-                .parent(&win)
+                .parent(&win.window())
                 .blocking_show_with_result();
             matches!(answer, MessageDialogResult::Custom(l) if l == fs::BTN_DELETE)
         };

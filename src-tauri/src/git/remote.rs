@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 pub const CANCELLED: &str = "Operazione annullata";
 pub const PULL_MODE_KEY: &str = "git_pull_mode";
@@ -332,7 +332,7 @@ pub fn start(store: &Store, project_id: &str, repo: &str, op: RemoteOp, ops: Arc
 // ---------- comandi ----------
 
 #[tauri::command]
-pub async fn git_remote_op(app: AppHandle, window: WebviewWindow, repo: String, op: RemoteOp) -> Result<u64> {
+pub async fn git_remote_op(app: AppHandle, window: Webview, repo: String, op: RemoteOp) -> Result<u64> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || {
         let ops = app.state::<Arc<RemoteOps>>().inner().clone();
@@ -347,7 +347,7 @@ pub async fn git_remote_op(app: AppHandle, window: WebviewWindow, repo: String, 
 
 /// Annulla l'operazione `id` se appartiene alla finestra chiamante.
 #[tauri::command]
-pub fn git_cancel(window: WebviewWindow, ops: tauri::State<'_, Arc<RemoteOps>>, id: u64) -> Result<()> {
+pub fn git_cancel(window: Webview, ops: tauri::State<'_, Arc<RemoteOps>>, id: u64) -> Result<()> {
     let project_id = crate::projects::window_project_id(&window)?;
     ops.cancel(&project_id, id);
     Ok(())

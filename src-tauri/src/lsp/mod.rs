@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 /// Riavvii automatici concessi in `RESTART_WINDOW`; poi il server resta fermo fino alla riapertura del progetto.
 const RESTART_MAX: usize = 3;
@@ -491,7 +491,7 @@ fn launch_for(lang: &str, root: &Path, data_dir: &Path) -> Result<Launch> {
 
 /// Avvia (o riusa) il server di `lang` per il progetto della finestra chiamante.
 #[tauri::command]
-pub async fn lsp_start(app: AppHandle, window: WebviewWindow, lang: String) -> Result<LspStart> {
+pub async fn lsp_start(app: AppHandle, window: Webview, lang: String) -> Result<LspStart> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || {
         if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -505,13 +505,13 @@ pub async fn lsp_start(app: AppHandle, window: WebviewWindow, lang: String) -> R
 }
 
 #[tauri::command]
-pub async fn lsp_send(app: AppHandle, window: WebviewWindow, id: u64, message: String) -> Result<()> {
+pub async fn lsp_send(app: AppHandle, window: Webview, id: u64, message: String) -> Result<()> {
     let project_id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || app.state::<Arc<Lsp>>().send(&app.state::<Store>(), &project_id, id, &message)).await
 }
 
 #[tauri::command]
-pub async fn lsp_stop(app: AppHandle, window: WebviewWindow, id: u64) -> Result<()> {
+pub async fn lsp_stop(app: AppHandle, window: Webview, id: u64) -> Result<()> {
     let project_id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || {
         app.state::<Arc<Lsp>>().stop(&project_id, id);

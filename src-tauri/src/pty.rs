@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, State, Webview};
 
 const MAX_PER_WINDOW: usize = 16;
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
@@ -167,7 +167,7 @@ struct ExitEvent {
 #[tauri::command]
 pub async fn pty_spawn(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     store: State<'_, Store>,
     ptys: State<'_, Ptys>,
     cwd: String,
@@ -213,7 +213,7 @@ pub const REMOTE_SHELL_SCRIPT: &str = "cd -- \"$1\" && exec \"${SHELL:-sh}\" -l"
 #[allow(clippy::too_many_arguments)]
 pub async fn pty_spawn_ssh(
     app: AppHandle,
-    window: WebviewWindow,
+    window: Webview,
     store: State<'_, Store>,
     ptys: State<'_, Ptys>,
     server_id: String,
@@ -263,19 +263,19 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 }
 
 #[tauri::command]
-pub async fn pty_write(window: WebviewWindow, ptys: State<'_, Ptys>, id: u32, data: String) -> Result<(), String> {
+pub async fn pty_write(window: Webview, ptys: State<'_, Ptys>, id: u32, data: String) -> Result<(), String> {
     let (p, l) = (ptys.inner().clone(), window.label().to_string());
     blocking(move || p.write(&l, id, data.as_bytes())).await
 }
 
 #[tauri::command]
-pub async fn pty_resize(window: WebviewWindow, ptys: State<'_, Ptys>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
+pub async fn pty_resize(window: Webview, ptys: State<'_, Ptys>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
     let (p, l) = (ptys.inner().clone(), window.label().to_string());
     blocking(move || p.resize(&l, id, cols, rows)).await
 }
 
 #[tauri::command]
-pub async fn pty_kill(window: WebviewWindow, ptys: State<'_, Ptys>, id: u32) -> Result<(), String> {
+pub async fn pty_kill(window: Webview, ptys: State<'_, Ptys>, id: u32) -> Result<(), String> {
     let (p, l) = (ptys.inner().clone(), window.label().to_string());
     blocking(move || p.kill(&l, id)).await
 }
@@ -292,7 +292,7 @@ fn validate_cwd(roots: &[PathBuf], picked: &Path) -> Result<PathBuf, String> {
 /// Selettore nativo di cartella per il terminale, a partire dalla cartella principale del progetto.
 /// `None` = annullato. Restituisce il percorso validato (non concede fiducia: `pty_spawn` la richiede).
 #[tauri::command]
-pub async fn pty_pick_cwd(app: AppHandle, window: WebviewWindow, store: State<'_, Store>) -> Result<Option<String>, String> {
+pub async fn pty_pick_cwd(app: AppHandle, window: Webview, store: State<'_, Store>) -> Result<Option<String>, String> {
     let roots = roots_of(&window, &store).map_err(|e| e.message)?;
     let start = roots.first().cloned();
     let Some(picked) = crate::projects::pick_folder_in(&app, &window, "Apri un terminale in…", start).await? else {

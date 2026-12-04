@@ -238,6 +238,8 @@ Effetti: F = file, P = processi, R = rete (nessun comando fa richieste di rete p
 | `conv_archive` | `sessionId`, `archived` | del progetto | finestra | — |
 | `conv_save_image` | corpo binario, header `ext` | finestra di progetto; estensione in whitelist, byte iniziali coerenti, ≤ 20 MB; nome casuale, cartella 0700, file 0600 | finestra | F (cartella temporanea dell'app) |
 | `conv_delete` | `sessionId` | UUID; del progetto; fidato; file trovato solo dalle cartelle di sessione del progetto, no link simbolici né fuori radice; conferma nativa del core | finestra | F (sposta nel Cestino il file di sessione in `~/.claude`: unica scrittura lì), P (ferma il processo) |
+| `conv_save_attachment` | corpo binario, header `name` | finestra di progetto; ≤ 20 MB; nome reso sicuro (`attachment_name`: niente cartelle, punti iniziali né caratteri di controllo, ≤ 120 caratteri) | finestra | F (cartella degli allegati dell'app) |
+| `conv_edit` | `sessionId`, `messageId`, `text`, `restoreFiles` | UUID; del progetto; fidato; testo non vuoto; rifiutato se la conversazione lavora o ha richieste aperte; `messageId` deve essere un messaggio dell'utente nel file della sessione (`prompt_parent`) | finestra | P (`claude --resume-session-at`, o `--rewind-files` prima), F (file del progetto se si ripristinano) |
 | `conv_pending` | `sessionId` | del progetto | finestra | — |
 | `conv_rename` | `sessionId`, `title` | del progetto; lunghezza e caratteri di controllo | finestra | — |
 | `conv_unlock_title` | `sessionId` | del progetto | finestra | — |

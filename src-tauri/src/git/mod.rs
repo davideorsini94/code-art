@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 /// Oltre questa dimensione un file nel diff è trattato come binario.
 const MAX_DIFF_BYTES: u64 = 2 * 1024 * 1024;
@@ -337,31 +337,31 @@ pub fn log(store: &Store, project_id: &str, repo: &str, limit: usize) -> Result<
 // ---------- comandi ----------
 
 #[tauri::command]
-pub async fn git_repos(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>> {
+pub async fn git_repos(app: AppHandle, window: Webview) -> Result<Vec<String>> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || repos_of(&app.state::<Store>(), &id)).await
 }
 
 #[tauri::command]
-pub async fn git_status(app: AppHandle, window: WebviewWindow, repo: String) -> Result<RepoStatus> {
+pub async fn git_status(app: AppHandle, window: Webview, repo: String) -> Result<RepoStatus> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || status(&app.state::<Store>(), &id, &repo)).await
 }
 
 #[tauri::command]
-pub async fn git_diff(app: AppHandle, window: WebviewWindow, repo: String, path: String, orig_path: Option<String>, staged: bool) -> Result<DiffText> {
+pub async fn git_diff(app: AppHandle, window: Webview, repo: String, path: String, orig_path: Option<String>, staged: bool) -> Result<DiffText> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || diff_with_orig(&app.state::<Store>(), &id, &repo, &path, orig_path.as_deref(), staged)).await
 }
 
 #[tauri::command]
-pub async fn git_branches(app: AppHandle, window: WebviewWindow, repo: String) -> Result<Vec<Branch>> {
+pub async fn git_branches(app: AppHandle, window: Webview, repo: String) -> Result<Vec<Branch>> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || branches(&app.state::<Store>(), &id, &repo)).await
 }
 
 #[tauri::command]
-pub async fn git_log(app: AppHandle, window: WebviewWindow, repo: String, limit: usize) -> Result<Vec<Commit>> {
+pub async fn git_log(app: AppHandle, window: Webview, repo: String, limit: usize) -> Result<Vec<Commit>> {
     let id = crate::projects::window_project_id(&window)?;
     crate::projects::off_main(move || log(&app.state::<Store>(), &id, &repo, limit)).await
 }

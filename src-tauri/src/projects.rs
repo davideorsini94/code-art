@@ -3,7 +3,7 @@ use crate::store::{Project, Result, Store};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, State, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, TitleBarStyle, WebviewUrl, Webview, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 
 pub const PROJECT_PREFIX: &str = "proj-";
@@ -150,7 +150,7 @@ pub fn allow_navigation(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool 
 
 /// Il titolo nativo resta impostato (Mission Control, menu Finestra, Dock) ma non va disegnato
 /// nella barra: lo disegna già `Titlebar.svelte`.
-fn build_window(app: &AppHandle, label: &str, title: &str) -> tauri::Result<WebviewWindow> {
+fn build_window(app: &AppHandle, label: &str, title: &str) -> tauri::Result<tauri::WebviewWindow> {
     let dev_url = if cfg!(debug_assertions) { app.config().build.dev_url.clone() } else { None };
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .on_navigation(move |url| allow_navigation(url, dev_url.as_ref()))
@@ -300,25 +300,25 @@ pub(crate) fn open_path(app: &AppHandle, path: &str) -> Result<Project> {
 
 /// Selettore nativo come foglio della finestra, aperto dal core: il percorso non arriva mai dalla WebView.
 /// La cartella scelta diventa fidata. `None` = annullato.
-async fn pick_folder_for(app: &AppHandle, window: &WebviewWindow, title: &str) -> Result<Option<String>> {
+async fn pick_folder_for(app: &AppHandle, window: &Webview, title: &str) -> Result<Option<String>> {
     let Some(path) = pick_folder(app, window, title).await? else { return Ok(None) };
     crate::trust::mark_trusted(&app.state::<Store>(), &path)?;
     Ok(Some(path))
 }
 
 /// Selettore nativo di cartella come foglio della finestra, senza concedere fiducia. `None` = annullato.
-pub(crate) async fn pick_folder(app: &AppHandle, window: &WebviewWindow, title: &str) -> Result<Option<String>> {
+pub(crate) async fn pick_folder(app: &AppHandle, window: &Webview, title: &str) -> Result<Option<String>> {
     pick_folder_in(app, window, title, None).await
 }
 
 /// Come `pick_folder`, partendo da `start` se indicata.
 pub(crate) async fn pick_folder_in(
     app: &AppHandle,
-    window: &WebviewWindow,
+    window: &Webview,
     title: &str,
     start: Option<std::path::PathBuf>,
 ) -> Result<Option<String>> {
-    let mut dialog = app.dialog().file().set_title(title).set_parent(window);
+    let mut dialog = app.dialog().file().set_title(title).set_parent(&window.window());
     if let Some(dir) = start {
         dialog = dialog.set_directory(dir);
     }
@@ -334,12 +334,12 @@ pub fn project_id_of_label(label: &str) -> Option<&str> {
 }
 
 /// Progetto della finestra chiamante (dall'etichetta, mai da un argomento). Unico punto usato dai comandi.
-pub(crate) fn window_project_id(window: &WebviewWindow) -> Result<String> {
+pub(crate) fn window_project_id(window: &Webview) -> Result<String> {
     project_id_of_label(window.label()).map(String::from).ok_or_else(|| "questa finestra non è un progetto".into())
 }
 
 /// Progetto della finestra chiamante.
-pub(crate) fn window_project(window: &WebviewWindow, store: &Store) -> Result<Project> {
+pub(crate) fn window_project(window: &Webview, store: &Store) -> Result<Project> {
     must_get(store, &window_project_id(window)?)
 }
 
@@ -417,21 +417,21 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
 // chiamante, le cartelle nuove arrivano solo dal selettore nativo.
 
 #[tauri::command]
-pub fn project_current(window: WebviewWindow, store: State<Store>) -> Result<Project> {
+pub fn project_current(window: Webview, store: State<Store>) -> Result<Project> {
     window_project(&window, &store)
 }
 
 #[tauri::command]
-pub fn project_rename(app: AppHandle, window: WebviewWindow, store: State<Store>, name: String) -> Result<Project> {
+pub fn project_rename(app: AppHandle, window: Webview, store: State<Store>, name: String) -> Result<Project> {
     let p = rename(&store, &window_project_id(&window)?, &name)?;
-    let _ = window.set_title(&p.name);
+    let _ = window.window().set_title(&p.name);
     let _ = rebuild_menu(&app);
     Ok(p)
 }
 
 /// Aggiunge al progetto della finestra una cartella scelta con il selettore nativo. `None` = annullato.
 #[tauri::command]
-pub async fn project_pick_and_add_folder(app: AppHandle, window: WebviewWindow) -> Result<Option<Project>> {
+pub async fn project_pick_and_add_folder(app: AppHandle, window: Webview) -> Result<Option<Project>> {
     let id = window_project_id(&window)?;
     let Some(path) = pick_folder_for(&app, &window, "Aggiungi cartella al progetto").await? else { return Ok(None) };
     let p = add_folder(&app.state::<Store>(), &id, &path)?;
@@ -441,7 +441,7 @@ pub async fn project_pick_and_add_folder(app: AppHandle, window: WebviewWindow) 
 
 /// Sostituisce la cartella `old` del progetto della finestra con una scelta dal selettore nativo. `None` = annullato.
 #[tauri::command]
-pub async fn project_pick_relocate(app: AppHandle, window: WebviewWindow, old: String) -> Result<Option<Project>> {
+pub async fn project_pick_relocate(app: AppHandle, window: Webview, old: String) -> Result<Option<Project>> {
     let id = window_project_id(&window)?;
     if !must_get(&app.state::<Store>(), &id)?.folders.contains(&normalize(&old)) {
         return Err("cartella non trovata nel progetto".into());
@@ -458,7 +458,7 @@ pub(crate) async fn off_main<T: Send + 'static>(f: impl FnOnce() -> Result<T> + 
 }
 
 #[tauri::command]
-pub async fn project_missing_folders(app: AppHandle, window: WebviewWindow) -> Result<Vec<String>> {
+pub async fn project_missing_folders(app: AppHandle, window: Webview) -> Result<Vec<String>> {
     let id = window_project_id(&window)?;
     off_main(move || missing_folders(&app.state::<Store>(), &id)).await
 }
@@ -469,7 +469,7 @@ pub fn project_pick_and_open(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn project_branch(app: AppHandle, window: WebviewWindow, file: Option<String>) -> Result<Option<ProjectBranch>> {
+pub async fn project_branch(app: AppHandle, window: Webview, file: Option<String>) -> Result<Option<ProjectBranch>> {
     let id = window_project_id(&window)?;
     off_main(move || branch(&app.state::<Store>(), &id, file.as_deref())).await
 }
@@ -528,12 +528,12 @@ pub fn settings_set(store: State<Store>, key: String, value: String) -> Result<(
 
 /// Impostazione del progetto della finestra chiamante (whitelist: `github_account`).
 #[tauri::command]
-pub fn project_setting_get(window: WebviewWindow, store: State<Store>, key: String) -> Result<Option<String>> {
+pub fn project_setting_get(window: Webview, store: State<Store>, key: String) -> Result<Option<String>> {
     project_setting_get_for(&store, &window_project_id(&window)?, &key)
 }
 
 #[tauri::command]
-pub fn project_setting_set(window: WebviewWindow, store: State<Store>, key: String, value: String) -> Result<()> {
+pub fn project_setting_set(window: Webview, store: State<Store>, key: String, value: String) -> Result<()> {
     project_setting_set_for(&store, &window_project_id(&window)?, &key, &value)
 }
 

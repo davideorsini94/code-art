@@ -165,10 +165,10 @@ fn capabilities_grant_no_shell_or_fs_plugin() {
             }
             assert!(p.get("deny").is_none());
         }
-        assert!(!cap["windows"].as_array().unwrap().iter().any(|w| w == "*"), "{file}: finestre esplicite");
+        assert!(!cap["webviews"].as_array().unwrap().iter().any(|w| w == "*"), "{file}: WebView esplicite");
     }
     // la finestra di benvenuto non apre link e non ascolta eventi
-    let (_, welcome) = capabilities().into_iter().find(|(_, c)| c["windows"] == serde_json::json!(["welcome"])).unwrap();
+    let (_, welcome) = capabilities().into_iter().find(|(_, c)| c["webviews"] == serde_json::json!(["welcome"])).unwrap();
     assert!(permission_ids(&welcome).iter().all(|id| id.starts_with("core:window:")));
 }
 

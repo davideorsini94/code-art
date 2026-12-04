@@ -589,7 +589,7 @@ pub fn request_quit(app: &AppHandle) {
 
 /// La pagina dichiara quante schede hanno modifiche non salvate: la chiusura della finestra e l'uscita lo chiedono.
 #[tauri::command]
-pub fn editor_set_dirty(window: tauri::WebviewWindow, life: tauri::State<Arc<Lifecycle>>, count: u32) -> crate::store::Result<()> {
+pub fn editor_set_dirty(window: tauri::Webview, life: tauri::State<Arc<Lifecycle>>, count: u32) -> crate::store::Result<()> {
     projects::window_project_id(&window)?;
     life.set_dirty(window.label(), count)
 }

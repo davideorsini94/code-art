@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Webview};
 
 pub const BUSY: &str = "Un'altra operazione git è in corso";
 pub const BTN_CANCEL: &str = "Annulla";
@@ -26,7 +26,7 @@ pub trait Confirm: Send + Sync {
 /// Dialogo nativo con «Annulla» predefinito, come `conv_delete`.
 pub struct NativeConfirm {
     pub app: AppHandle,
-    pub window: WebviewWindow,
+    pub window: Webview,
 }
 
 impl Confirm for NativeConfirm {
@@ -39,7 +39,7 @@ impl Confirm for NativeConfirm {
             .title(title)
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(BTN_CANCEL.into(), action.into()))
-            .parent(&self.window)
+            .parent(&self.window.window())
             .blocking_show_with_result();
         matches!(answer, MessageDialogResult::Custom(l) if l == action)
     }
@@ -347,20 +347,20 @@ pub fn init(store: &Store, project_id: &str, folder: &str) -> Result<()> {
 use crate::projects::{off_main, window_project_id};
 
 #[tauri::command]
-pub async fn git_stage(app: AppHandle, window: WebviewWindow, repo: String, paths: Vec<String>) -> Result<()> {
+pub async fn git_stage(app: AppHandle, window: Webview, repo: String, paths: Vec<String>) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || stage(&app.state::<Store>(), &id, &repo, &paths)).await
 }
 
 #[tauri::command]
-pub async fn git_unstage(app: AppHandle, window: WebviewWindow, repo: String, paths: Vec<String>) -> Result<()> {
+pub async fn git_unstage(app: AppHandle, window: Webview, repo: String, paths: Vec<String>) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || unstage(&app.state::<Store>(), &id, &repo, &paths)).await
 }
 
 /// `false` = annullato dall'utente.
 #[tauri::command]
-pub async fn git_discard(app: AppHandle, window: WebviewWindow, repo: String, paths: Vec<String>) -> Result<bool> {
+pub async fn git_discard(app: AppHandle, window: Webview, repo: String, paths: Vec<String>) -> Result<bool> {
     let id = window_project_id(&window)?;
     // una sola conferma per finestra (come `search_replace` e `conv_delete`)
     let Some(guard) = app.state::<crate::claude::delete::DeletePrompts>().acquire(window.label()) else {
@@ -375,26 +375,26 @@ pub async fn git_discard(app: AppHandle, window: WebviewWindow, repo: String, pa
 }
 
 #[tauri::command]
-pub async fn git_commit(app: AppHandle, window: WebviewWindow, repo: String, message: String, amend: bool) -> Result<String> {
+pub async fn git_commit(app: AppHandle, window: Webview, repo: String, message: String, amend: bool) -> Result<String> {
     let id = window_project_id(&window)?;
     off_main(move || commit(&app.state::<Store>(), &id, &repo, &message, amend)).await
 }
 
 #[tauri::command]
-pub async fn git_checkout(app: AppHandle, window: WebviewWindow, repo: String, branch: String) -> Result<()> {
+pub async fn git_checkout(app: AppHandle, window: Webview, repo: String, branch: String) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || checkout(&app.state::<Store>(), &id, &repo, &branch)).await
 }
 
 #[tauri::command]
-pub async fn git_create_branch(app: AppHandle, window: WebviewWindow, repo: String, name: String, from: Option<String>, checkout: bool) -> Result<()> {
+pub async fn git_create_branch(app: AppHandle, window: Webview, repo: String, name: String, from: Option<String>, checkout: bool) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || create_branch(&app.state::<Store>(), &id, &repo, &name, from.as_deref(), checkout)).await
 }
 
 /// `false` = annullato dall'utente.
 #[tauri::command]
-pub async fn git_delete_branch(app: AppHandle, window: WebviewWindow, repo: String, name: String) -> Result<bool> {
+pub async fn git_delete_branch(app: AppHandle, window: Webview, repo: String, name: String) -> Result<bool> {
     let id = window_project_id(&window)?;
     // una sola conferma per finestra (come `search_replace` e `conv_delete`)
     let Some(guard) = app.state::<crate::claude::delete::DeletePrompts>().acquire(window.label()) else {
@@ -409,19 +409,19 @@ pub async fn git_delete_branch(app: AppHandle, window: WebviewWindow, repo: Stri
 }
 
 #[tauri::command]
-pub async fn git_merge(app: AppHandle, window: WebviewWindow, repo: String, branch: String) -> Result<MergeOutcome> {
+pub async fn git_merge(app: AppHandle, window: Webview, repo: String, branch: String) -> Result<MergeOutcome> {
     let id = window_project_id(&window)?;
     off_main(move || merge(&app.state::<Store>(), &id, &repo, &branch)).await
 }
 
 #[tauri::command]
-pub async fn git_merge_abort(app: AppHandle, window: WebviewWindow, repo: String) -> Result<()> {
+pub async fn git_merge_abort(app: AppHandle, window: Webview, repo: String) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || merge_abort(&app.state::<Store>(), &id, &repo)).await
 }
 
 #[tauri::command]
-pub async fn git_init(app: AppHandle, window: WebviewWindow, folder: String) -> Result<()> {
+pub async fn git_init(app: AppHandle, window: Webview, folder: String) -> Result<()> {
     let id = window_project_id(&window)?;
     off_main(move || init(&app.state::<Store>(), &id, &folder)).await
 }
