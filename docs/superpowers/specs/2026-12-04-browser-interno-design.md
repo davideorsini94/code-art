@@ -174,6 +174,14 @@ si chiude, la WebView è nascosta. La posizione e la dimensione seguono lo spazi
   3. ripiego se Google rifiuta comunque: accesso a claude.ai con l'email dell'account; se il link
      arriva nel client di posta, l'utente lo incolla nella barra dell'indirizzo del browser interno.
   Se nessuna delle tre funziona, ci si ferma e si decide con l'utente prima di costruire il resto.
+
+  **Esito della prova (2026-12-04): riuscito.** Una WKWebView con user agent di Safari
+  (`… Version/<versione di Safari> Safari/605.1.15`, macOS 27.2) e il popup creato con la **stessa**
+  `WKWebViewConfiguration` (`createWebViewWith`) bastano: claude.ai apre Google in un popup
+  (`accounts.google.com/o/oauth2/v2/auth?…display=popup`), Google non rifiuta, e dopo il consenso il popup
+  si chiude e claude.ai entra senza ricaricare la pagina. Quindi nel browser di Code Art `window.open`
+  deve creare una WebView che condivide la configurazione della scheda d'origine (non una nuova scheda
+  indipendente) e chiudersi quando la pagina chiama `window.close()`.
 - `<input type=file>` nelle pagine: wry potrebbe non mostrare il selettore; accettabile nella prima
   versione, ma va verificato e annotato.
 - Screenshot di una scheda nascosta: WebKit può restituire un'immagine vuota; `browser_screenshot`
