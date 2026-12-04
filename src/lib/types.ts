@@ -278,3 +278,23 @@ export interface BrowserTab {
   /** Ultimo caricamento non riuscito (server spento, indirizzo inesistente…). */
   error?: string | null
 }
+
+/** Regola dei limiti d'uso di una conversazione (specchio di `UsageRule` in store.rs; istanti in secondi Unix). */
+export type UsageRule = {
+  sessionId: string
+  fiveHourPct: number | null
+  weeklyPct: number | null
+  autoResume: boolean
+  pausedWindow: 'five_hour' | 'weekly' | null
+  pausedUntil: number | null
+  pauseAtTurnEnd: boolean
+  suspendedFiveUntil: number | null
+  suspendedWeeklyUntil: number | null
+  warnedFiveReset: number | null
+  warnedWeeklyReset: number | null
+}
+/** Un limite letto da `/usage` (specchio di `Window` in limits/usage.rs). */
+export type LimitWindow = { pct: number; resetsAt: number | null; label: string }
+export type LimitsUsage = { fiveHour: LimitWindow | null; weekly: LimitWindow | null; at: number }
+/** Evento `limits:state` e risposta di `limits_state`. */
+export type LimitsState = { sessionId: string; rule: UsageRule | null; usage: LimitsUsage | null }

@@ -17,6 +17,7 @@
   import { errorText } from '../lib/errors'
   import { conversations } from '../lib/stores/conversations.svelte'
   import { UNTRUSTED_HINT } from '../lib/conv/labels'
+  import { appNoticeText, isAppNotice } from '../lib/conv/limits'
   import { untrack } from 'svelte'
 
   let { row, sessionId }: { row: Row; sessionId: string } = $props()
@@ -76,7 +77,10 @@
   const markIcon = (ok: boolean | null): 'loader' | 'check' | 'x' => (ok === null ? 'loader' : ok ? 'check' : 'x')
 </script>
 
-{#if item.kind === 'user'}
+{#if item.kind === 'user' && isAppNotice(item.text)}
+  <!-- messaggio che Code Art ha mandato a Claude (soglie dei limiti), anche riletto dal file di sessione -->
+  <div class="appnote" role="note"><b>Code Art</b><span class="txt">{appNoticeText(item.text)}</span></div>
+{:else if item.kind === 'user'}
   <UserMessage {item} {sessionId} />
 {:else if item.kind === 'assistant'}
   <div class="msg ai md" use:links={{ internal: true }}>{@html renderMarkdown(shown)}</div>
@@ -150,6 +154,8 @@
   .interrupted { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 11px; border: 1px solid var(--wait); color: var(--wait); font-size: 12px; }
   .interrupted .diff[aria-disabled='true'] { opacity: 0.5; cursor: default; }
   .errtxt { color: var(--err); }
+  .appnote { display: flex; gap: 8px; align-items: baseline; padding: 7px 12px; border-radius: 11px; border: 1px dashed var(--edge); color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
+  .appnote b { color: var(--wait); font-weight: 600; flex: none; }
   .errnote { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; border-radius: 11px; border: 1px solid var(--err); background: var(--err-soft); color: var(--err); overflow-wrap: anywhere; }
   .errnote .txt { color: var(--txt); }
   .caret, .meta { display: inline-flex; align-items: center; }

@@ -268,3 +268,10 @@ export const browserGo = (id: string, target: string) => invoke<void>('browser_g
 export const browserFocusPage = (id: string) => invoke<void>('browser_focus_page', { id })
 export const browserSnapshot = async (id: string) => new Uint8Array(await invoke<ArrayBuffer>('browser_snapshot', { id }))
 export const browserTabs = () => invoke<BrowserTab[]>('browser_tabs')
+
+// ---- soglie dei limiti d'uso (src-tauri/src/limits/) ----
+import type { LimitsState } from './types'
+export const limitsState = (sessionId: string) => invoke<LimitsState>('limits_state', { sessionId })
+export const limitsRuleClear = (sessionId: string) => invoke<void>('limits_rule_clear', { sessionId })
+/** «Riprendi ora» sul banner di pausa: sospende la regola fino all'azzeramento e dice a Claude di continuare. */
+export const limitsResume = (sessionId: string) => invoke<void>('limits_resume', { sessionId })

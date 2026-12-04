@@ -249,6 +249,11 @@ impl Engine {
         let _ = self.0.limits.set(l);
     }
 
+    /// La conversazione è di questo progetto (per i comandi delle soglie dei limiti).
+    pub fn check_owned(&self, project_id: &str, session_id: &str) -> Result<()> {
+        self.owned_conv(project_id, session_id).map(|_| ())
+    }
+
     /// Un messaggio dell'utente sta per partire: per le soglie dei limiti vuol dire «vai oltre» se la conversazione è in
     /// pausa o sopra soglia (prima dell'invio, così il turno nuovo non viene interrotto).
     pub fn user_sending(&self, project_id: &str, session_id: &str) -> Result<()> {

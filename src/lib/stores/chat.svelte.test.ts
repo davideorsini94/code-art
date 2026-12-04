@@ -166,3 +166,24 @@ describe('chat store: edit', () => {
     expect(chat.states.s.items).toEqual(history)
   })
 })
+
+describe('chat store: Code Art notices', () => {
+  it('a notice joins an open conversation as a Code Art message, never as one waiting for the CLI', async () => {
+    convHistory.mockResolvedValueOnce([{ kind: 'user', id: 'u1', text: 'ciao', images: [] }])
+    await chat.open('s1')
+    chat.addNotice('s1', '[Code Art] Il limite settimanale si è azzerato: riprendi il lavoro.')
+    chat.addNotice('s1', 'In pausa all\'81% del limite settimanale.')
+    const [, a, b] = chat.states.s1.items
+    expect(a).toMatchObject({ kind: 'user', text: '[Code Art] Il limite settimanale si è azzerato: riprendi il lavoro.' })
+    expect(b).toMatchObject({ kind: 'user', text: "[Code Art] In pausa all'81% del limite settimanale." })
+    expect(a).not.toHaveProperty('awaiting')
+    // l'eco della CLI dello stesso testo (messaggio mandato dal core) non aggiunge un secondo elemento
+    emit('s1', { kind: 'userEcho', text: '[Code Art] Il limite settimanale si è azzerato: riprendi il lavoro.' })
+    expect(chat.states.s1.items).toHaveLength(3)
+  })
+
+  it('a notice for a conversation not loaded here is dropped (its history has the message)', () => {
+    chat.addNotice('chiusa', '[Code Art] x')
+    expect(chat.states.chiusa).toBeUndefined()
+  })
+})

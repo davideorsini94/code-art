@@ -256,6 +256,9 @@ Effetti: F = file, P = processi, R = rete (nessun comando fa richieste di rete p
 | `conv_save_attachment` | corpo binario, header `name` | finestra di progetto; ≤ 20 MB; nome reso sicuro (`attachment_name`: niente cartelle, punti iniziali né caratteri di controllo, ≤ 120 caratteri) | finestra | F (cartella degli allegati dell'app) |
 | `conv_edit` | `sessionId`, `messageId`, `text`, `restoreFiles` | UUID; del progetto; fidato; testo non vuoto; rifiutato se la conversazione lavora o ha richieste aperte; `messageId` deve essere un messaggio dell'utente nel file della sessione (`prompt_parent`) | finestra | P (`claude --resume-session-at`, o `--rewind-files` prima), F (file del progetto se si ripristinano) |
 | `conv_pending` | `sessionId` | del progetto | finestra | — |
+| `limits_state` | `sessionId` | conversazione del progetto | finestra | — |
+| `limits_rule_clear` | `sessionId` | conversazione del progetto | finestra | — (toglie la regola dei limiti d'uso) |
+| `limits_resume` | `sessionId` | conversazione del progetto; fidato (come `conv_send`) | finestra | P (manda a Claude il messaggio di ripresa) |
 | `browser_create` | `url` | finestra di progetto; URL `http(s)` ammesso da `allow_browser_navigation` (mai l'origine dell'app) | finestra | R (la WebView del browser carica la pagina) |
 | `browser_close` | `id` | la scheda è della finestra chiamante (altrimenti `forbidden`) | finestra | chiude la WebView |
 | `browser_set_bounds` | `id`, `x`, `y`, `w`, `h` | scheda della finestra; numeri finiti | finestra | — |

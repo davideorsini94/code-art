@@ -45,6 +45,40 @@ pub async fn conv_send(app: AppHandle, window: Webview, session_id: String, text
     .await
 }
 
+/// Regola dei limiti d'uso della conversazione e ultima lettura dei limiti (per la pagina all'apertura).
+#[tauri::command]
+pub async fn limits_state(app: AppHandle, window: Webview, session_id: String) -> Result<serde_json::Value> {
+    let limits = app.state::<std::sync::Arc<crate::limits::controller::Limits>>().inner().clone();
+    with_engine(app, window, move |e, pid| {
+        e.check_owned(pid, &session_id)?;
+        Ok(serde_json::json!({ "sessionId": session_id, "rule": limits.rule(&session_id), "usage": limits.usage(i64::MAX) }))
+    })
+    .await
+}
+
+/// Toglie la regola dei limiti d'uso della conversazione (✕ sull'etichetta).
+#[tauri::command]
+pub async fn limits_rule_clear(app: AppHandle, window: Webview, session_id: String) -> Result<()> {
+    let limits = app.state::<std::sync::Arc<crate::limits::controller::Limits>>().inner().clone();
+    with_engine(app, window, move |e, pid| {
+        e.check_owned(pid, &session_id)?;
+        limits.clear_rule(&session_id);
+        Ok(())
+    })
+    .await
+}
+
+/// «Riprendi ora»: come scrivere alla conversazione in pausa (la regola resta sospesa fino all'azzeramento), più il
+/// messaggio a Claude di continuare.
+#[tauri::command]
+pub async fn limits_resume(app: AppHandle, window: Webview, session_id: String) -> Result<()> {
+    with_engine(app, window, move |e, pid| {
+        e.user_sending(pid, &session_id)?;
+        e.send(pid, &session_id, "[Code Art] L'utente ti chiede di riprendere: continua il lavoro da dove ti eri fermato.", &[])
+    })
+    .await
+}
+
 /// Riscrive un messaggio già inviato (vedi `Engine::edit`); `Some(id)` se la conversazione è ripartita in una nuova.
 #[tauri::command]
 pub async fn conv_edit(

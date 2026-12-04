@@ -5,6 +5,7 @@ import { errorText } from '../errors'
 import { answerAsk, appendUser, initialState, reconcile, reduceAll, rewindTo, type ChatState } from '../conv/reduce'
 import { conversations } from './conversations.svelte'
 import { usage } from './usage.svelte'
+import { APP_PREFIX, isAppNotice } from '../conv/limits'
 import type { ClaudeEvent, ConvEventPayload } from '../types'
 
 /** Quante conversazioni tengono lo stato in memoria (le ultime viste). */
@@ -208,6 +209,15 @@ class ChatStore {
   addUser(sessionId: string, text: string, images: string[] = [], queued = false, files: string[] = []) {
     this.flush()
     this.update(sessionId, (s) => appendUser(s, `local:${crypto.randomUUID()}`, text, images, queued, files))
+  }
+
+  /** Avviso di Code Art (soglie dei limiti) nella conversazione, se è caricata qui; se no lo mostra la storia, che
+   *  contiene i messaggi mandati a Claude. Non aspetta l'eco della CLI: quell'eco resta senza corrispondenza. */
+  addNotice(sessionId: string, text: string) {
+    if (!this.states[sessionId]) return
+    this.flush()
+    const t = isAppNotice(text) ? text : `${APP_PREFIX} ${text}`
+    this.update(sessionId, (s) => ({ ...s, items: [...s.items, { kind: 'user', id: `notice:${crypto.randomUUID()}`, text: t, images: [] }] }))
   }
 
   /** Riscrive il messaggio `id` (uuid dal file di sessione) e riparte da lì. Se la conversazione riparte da capo in
