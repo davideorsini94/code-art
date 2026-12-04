@@ -18,6 +18,13 @@ const SHOW_DELAY: Duration = Duration::from_millis(350);
 const WINDOW_CLOSED: &str = "la finestra del progetto è chiusa: aprila in Code Art per usare il browser";
 const NO_TAB: &str = "nessuna scheda browser aperta: usa browser_open";
 
+/// Screenshot della parte visibile, già nei pixel CSS della pagina (le coordinate di `browser_click {x, y}`).
+pub struct Shot {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// Operazioni sulle WebView del browser.
 pub trait Native: Send + Sync + 'static {
     fn window_open(&self, window: &str) -> bool;
@@ -33,8 +40,8 @@ pub trait Native: Send + Sync + 'static {
     fn page_eval(&self, id: &str, code: &str) -> Result<String, String>;
     /// Messaggi raccolti da `js/console.js`, come JSON `[{level, text}]`.
     fn console(&self, id: &str) -> Result<String, String>;
-    /// JPEG della parte visibile.
-    fn screenshot(&self, id: &str) -> Result<Vec<u8>, String>;
+    /// JPEG della parte visibile, a scala 1 (un pixel = un pixel CSS).
+    fn screenshot(&self, id: &str) -> Result<Shot, String>;
 }
 
 pub struct Agent<N: Native> {
@@ -209,7 +216,14 @@ impl<N: Native> Agent<N> {
             "browser_screenshot" => {
                 front();
                 std::thread::sleep(SHOW_DELAY);
-                Ok(vec![ToolContent::Jpeg(self.native.screenshot(&id)?)])
+                let shot = self.native.screenshot(&id)?;
+                Ok(vec![
+                    ToolContent::Text(format!(
+                        "Parte visibile della pagina, {}×{} px: le coordinate dell'immagine sono quelle di browser_click {{x, y}}.",
+                        shot.width, shot.height
+                    )),
+                    ToolContent::Jpeg(shot.jpeg),
+                ])
             }
             "browser_console" => {
                 let raw = self.native.console(&id)?;
@@ -263,8 +277,9 @@ impl Native for TauriNative {
     fn console(&self, id: &str) -> Result<String, String> {
         super::view::eval_page(&self.app, id, "JSON.stringify(typeof window.__codeartConsole === 'function' ? window.__codeartConsole() : [])")
     }
-    fn screenshot(&self, id: &str) -> Result<Vec<u8>, String> {
-        super::view::snapshot_as(&self.app, id, super::view::ImageFormat::Jpeg)
+    fn screenshot(&self, id: &str) -> Result<Shot, String> {
+        let (jpeg, width, height) = super::view::screenshot_css(&self.app, id)?;
+        Ok(Shot { jpeg, width, height })
     }
 }
 
@@ -334,9 +349,9 @@ mod tests {
         fn console(&self, _id: &str) -> Result<String, String> {
             Ok(r#"[{"level":"error","text":"boom"},{"level":"log","text":"ciao"}]"#.into())
         }
-        fn screenshot(&self, id: &str) -> Result<Vec<u8>, String> {
+        fn screenshot(&self, id: &str) -> Result<Shot, String> {
             self.log.lock().unwrap().push(format!("screenshot {id}"));
-            Ok(vec![0xff, 0xd8])
+            Ok(Shot { jpeg: vec![0xff, 0xd8], width: 800, height: 600 })
         }
     }
 
@@ -494,7 +509,10 @@ mod tests {
             x.loading = false;
         });
         reg.activate(WIN, Some(&t.id)).unwrap();
-        assert_eq!(a.call(&ctx("s1"), "browser_screenshot", &json!({})).unwrap(), [ToolContent::Jpeg(vec![0xff, 0xd8])]);
+        let shot = a.call(&ctx("s1"), "browser_screenshot", &json!({})).unwrap();
+        assert_eq!(shot[1], ToolContent::Jpeg(vec![0xff, 0xd8]));
+        // l'immagine è nei pixel CSS della pagina: le sue coordinate valgono per browser_click {x, y}
+        assert!(text(&shot).contains("800×600") && text(&shot).contains("browser_click"), "{}", text(&shot));
         let console = text(&a.call(&ctx("s1"), "browser_console", &json!({})).unwrap());
         assert_eq!(console, "[error] boom\n[log] ciao");
         let tabs = text(&a.call(&ctx("s1"), "browser_tabs", &json!({})).unwrap());

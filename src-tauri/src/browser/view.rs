@@ -125,10 +125,8 @@ fn watch_loading(app: &AppHandle, registry: &Arc<Registry>, id: &str, target: Op
                 return;
             }
             t.loading = false;
-            if let Some(target) = &target {
-                if t.loads == loads_before {
-                    t.error = Some(format!("impossibile aprire {target}: il sito non risponde o l'indirizzo non esiste"));
-                }
+            if let Some(target) = target.as_ref().filter(|_| t.loads == loads_before) {
+                t.error = Some(format!("impossibile aprire {target}: il sito non risponde o l'indirizzo non esiste"));
             }
         }) {
             emit(&app, &win, "browser:state", info);
@@ -288,19 +286,8 @@ pub fn focus(app: &AppHandle, id: &str) -> Result<(), String> {
     webview(app, id)?.set_focus().map_err(|e| e.to_string())
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum ImageFormat {
-    Png,
-    Jpeg,
-}
-
 /// Istantanea PNG della parte visibile della pagina (al posto della pagina sotto una sovrapposizione).
 pub fn snapshot(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
-    snapshot_as(app, id, ImageFormat::Png)
-}
-
-/// Istantanea della parte visibile, nel formato voluto (JPEG per gli screenshot di Claude: molto più leggero).
-pub fn snapshot_as(app: &AppHandle, id: &str, format: ImageFormat) -> Result<Vec<u8>, String> {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
     use objc2_foundation::{NSDictionary, NSError};
     let wv = webview(app, id)?;
@@ -313,10 +300,7 @@ pub fn snapshot_as(app: &AppHandle, id: &str, format: ImageFormat) -> Result<Vec
             let png = unsafe { img.as_ref() }
                 .and_then(|img| img.TIFFRepresentation())
                 .and_then(|tiff| NSBitmapImageRep::imageRepWithData(&tiff))
-                .and_then(|rep| {
-                    let kind = if format == ImageFormat::Png { NSBitmapImageFileType::PNG } else { NSBitmapImageFileType::JPEG };
-                    unsafe { rep.representationUsingType_properties(kind, &NSDictionary::new()) }
-                })
+                .and_then(|rep| unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) })
                 .map(|data| data.to_vec())
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| "istantanea non riuscita".to_string());
@@ -398,4 +382,49 @@ pub fn eval_agent(app: &AppHandle, id: &str, op: &str, args: &serde_json::Value)
 /// JavaScript nel mondo della pagina (`browser_eval`, console).
 pub fn eval_page(app: &AppHandle, id: &str, code: &str) -> Result<String, String> {
     run_js(app, id, code.to_string(), false)
+}
+
+/// Screenshot per Claude: JPEG della parte visibile ricampionato a scala 1 (su uno schermo Retina l'istantanea è
+/// al doppio), così i pixel dell'immagine coincidono con le coordinate CSS di `browser_click {x, y}`.
+pub fn screenshot_css(app: &AppHandle, id: &str) -> Result<(Vec<u8>, u32, u32), String> {
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSDeviceRGBColorSpace, NSGraphicsContext, NSImage};
+    use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
+    let wv = webview(app, id)?;
+    let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, u32, u32), String>>();
+    wv.with_webview(move |pv| {
+        // SAFETY: come in `on_wkwebview`
+        let wk = unsafe { &*(pv.inner() as *const objc2_web_kit::WKWebView) };
+        let tx = std::sync::Mutex::new(Some(tx));
+        let done = block2::RcBlock::new(move |img: *mut NSImage, _err: *mut NSError| {
+            let out = (|| {
+                let img = unsafe { img.as_ref() }.ok_or("istantanea non riuscita")?;
+                let size = img.size(); // in punti = pixel CSS
+                let (w, h) = (size.width.round().max(1.0) as isize, size.height.round().max(1.0) as isize);
+                let rep = unsafe {
+                    NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                        NSBitmapImageRep::alloc(), std::ptr::null_mut(), w, h, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0,
+                    )
+                }
+                .ok_or("istantanea non riuscita")?;
+                let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep).ok_or("istantanea non riuscita")?;
+                NSGraphicsContext::saveGraphicsState_class();
+                NSGraphicsContext::setCurrentContext(Some(&ctx));
+                img.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w as f64, h as f64)));
+                NSGraphicsContext::restoreGraphicsState_class();
+                let jpeg = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &NSDictionary::new()) }
+                    .map(|d| d.to_vec())
+                    .filter(|v| !v.is_empty())
+                    .ok_or("istantanea non riuscita")?;
+                Ok::<_, &str>((jpeg, w as u32, h as u32))
+            })()
+            .map_err(String::from);
+            if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
+                let _ = tx.send(out);
+            }
+        });
+        unsafe { wk.takeSnapshotWithConfiguration_completionHandler(None, &done) };
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(NATIVE_TIMEOUT).map_err(|_| "la pagina non risponde".to_string())?
 }

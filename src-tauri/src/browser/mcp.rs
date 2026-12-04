@@ -84,7 +84,7 @@ pub fn tool_definitions() -> Value {
             ],
             &["direction"],
         ),
-        tool("browser_screenshot", "Take a PNG screenshot of the visible part of the page (brings the tab to the front).", std::slice::from_ref(&tab), &[]),
+        tool("browser_screenshot", "Take a JPEG screenshot of the visible part of the page at CSS-pixel scale, so its coordinates match browser_click {x, y} (brings the tab to the front).", std::slice::from_ref(&tab), &[]),
         tool(
             "browser_console",
             &format!("Console messages (log, warn, error) and uncaught errors since the page last loaded.{UNTRUSTED}"),
