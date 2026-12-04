@@ -12,7 +12,8 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
 6. Una cartella appena clonata può essere ostile (istruzioni per il modello, script, hook).
 7. Quindi Claude, terminale e scritture su disco solo in cartelle fidate, scelte o confermate con UI nativa.
 8. L'ambiente della shell di login (con i segreti dell'utente) passa solo ai processi figli, mai alla pagina.
-9. Nessuna rete dalla WebView: niente script, stili, immagini o connessioni remote.
+9. Nessuna rete dalla WebView dell'app: niente script, stili, immagini o connessioni remote (le pagine web stanno
+   solo nelle WebView del browser interno, senza IPC: vedi «Browser interno»).
 10. Il repository è pubblico: nessun segreto, percorso personale o dato reale nei file tracciati.
 
 ## Misure attive
@@ -50,6 +51,19 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
   `dragover`/`drop` sono annullati (`src/lib/dropguard.ts`, anche nel benvenuto). Tutti i link esterni (markdown,
   terminale, ⌘-clic in Monaco con `registerLinkOpener`) passano da `openExternal` (`src/lib/external.ts`): solo
   http(s), nel browser di sistema. Test: `navigation_stays_on_the_app_origin`, `dropguard.test.ts`, `external.test.ts`.
+- **Browser interno** (`src-tauri/src/browser/`, design in `docs/superpowers/specs/2026-12-04-browser-interno-design.md`):
+  le pagine web si aprono solo in WebView figlie della finestra di progetto con etichetta `browser-<n>`.
+  - **Niente IPC**: le capability sono legate alle WebView dell'app (`"webviews": ["proj-*"]`, `["welcome"]`), non
+    alle finestre (una capability per finestra varrebbe anche per le WebView del browser), e nessuna ha `remote`.
+    Test: `no_capability_reaches_browser_webviews`, `browser_labels_are_not_project_window_labels`.
+  - **Guardia propria** (`browser::guard::allow_browser_navigation`): `http(s)` tranne l'origine dell'app (anche
+    il server di Vite in sviluppo), e per gli iframe `about:blank`/`about:srcdoc`, `data:` (origine opaca) e `blob:`
+    di un'origine web; rifiutati `tauri:`, `ipc:`, `asset:`, `file:`, `javascript:`, `blob:` dell'app e gli schemi
+    di altre app. Test: `browser_navigation_*`, `in_development_the_dev_server_of_the_app_is_off_limits`.
+  - **Login condiviso con Claude**: cookie e dati web persistono, e gli strumenti `mcp__codeart__browser_*` agiscono
+    nella stessa sessione dell'utente (anche claude.ai). Accettato, come nel browser di Claude Code; ogni uso passa
+    dal permesso dello strumento secondo la modalità della conversazione. I contenuti delle pagine arrivano a
+    Claude come dati non fidati.
 - **Confinamento dei file**: i comandi `fs_*` e `pty_spawn` accettano solo percorsi assoluti dentro le
   cartelle del progetto della finestra chiamante (`fs_tree::ensure_inside`: canonicalizzazione, `..`,
   link simbolici e link pendenti che escono → errore `forbidden`). Test: `fs_write_outside_project_is_rejected`

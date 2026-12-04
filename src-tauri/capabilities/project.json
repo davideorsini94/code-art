@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "project",
-  "description": "Finestre di progetto: eventi del core, trascinamento della barra, link esterni http(s) nel browser di sistema",
-  "windows": ["proj-*"],
+  "description": "WebView delle finestre di progetto (non quelle del browser): eventi del core, trascinamento della barra, link esterni http(s) nel browser di sistema",
+  "webviews": ["proj-*"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
