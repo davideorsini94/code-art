@@ -55,7 +55,9 @@ pub fn open(app: &AppHandle, registry: &Arc<Registry>, window: &str, url: &Url) 
     }
     let win = app.get_window(window).ok_or("la finestra del progetto è chiusa")?;
     let info = registry.create(window, url.as_str());
-    let builder = configure(app, registry, window, WebviewBuilder::new(&info.id, WebviewUrl::External(url.clone())));
+    // nasce vuota: prima di caricare il sito si tolgono gli script che Tauri mette in ogni WebView
+    let blank = WebviewUrl::External(ABOUT_BLANK.parse().expect("url"));
+    let builder = configure(app, registry, window, WebviewBuilder::new(&info.id, blank));
     let wv = match win.add_child(builder, LogicalPosition::new(-10_000.0, -10_000.0), LogicalSize::new(800.0, 600.0)) {
         Ok(wv) => wv,
         Err(e) => {
@@ -64,7 +66,74 @@ pub fn open(app: &AppHandle, registry: &Arc<Registry>, window: &str, url: &Url) 
         }
     };
     let _ = wv.hide();
+    let ready = on_wkwebview(&wv, |wk| unsafe { strip_app_scripts(wk) });
+    if let Err(e) = ready.and_then(|_| wv.navigate(url.clone()).map_err(|e| e.to_string())) {
+        let _ = registry.close(window, &info.id);
+        let _ = wv.close();
+        return Err(format!("impossibile aprire la scheda: {e}"));
+    }
+    watch_loading(app, registry, &info.id, Some(url.as_str()));
     Ok(info)
+}
+
+const ABOUT_BLANK: &str = "about:blank";
+
+/// Tauri mette in ogni WebView il ponte IPC (`__TAURI_INTERNALS__`) e gli script dei plugin: dialog sostituisce
+/// `confirm`/`alert` (un `confirm` restituirebbe sempre una Promise, cioè «sì»), opener intercetta i link
+/// `target=_blank`. Nelle pagine del browser non servono (le chiamate verrebbero comunque rifiutate): si tolgono
+/// tutti, insieme al gestore dei messaggi `ipc`, e si rimette solo la console per Claude. Il controller è condiviso
+/// con i popup aperti dalla scheda, quindi si ripete dopo ogni popup.
+unsafe fn strip_app_scripts(wk: &objc2_web_kit::WKWebView) {
+    use objc2_foundation::NSString;
+    use objc2::MainThreadOnly;
+    use objc2_web_kit::{WKUserScript, WKUserScriptInjectionTime};
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let ucc = unsafe { wk.configuration().userContentController() };
+    unsafe {
+        ucc.removeAllUserScripts();
+        ucc.removeScriptMessageHandlerForName(&NSString::from_str("ipc"));
+        let console = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+            WKUserScript::alloc(mtm),
+            &NSString::from_str(CONSOLE_JS),
+            WKUserScriptInjectionTime::AtDocumentStart,
+            true,
+        );
+        ucc.addUserScript(&console);
+    }
+}
+
+/// Dopo una navigazione chiesta da noi: quando la WKWebView smette di caricare, se il registro dice ancora «in
+/// caricamento» (WebKit non avvisa dei fallimenti: server spento, DNS, TLS, redirect rifiutato, navigazione nella
+/// stessa pagina) si chiude il caricamento; se la pagina non è mai cambiata, la scheda riceve l'errore.
+fn watch_loading(app: &AppHandle, registry: &Arc<Registry>, id: &str, target: Option<&str>) {
+    let (app, registry, id, target) = (app.clone(), registry.clone(), id.to_string(), target.map(String::from));
+    let loads_before = registry.update(&id, |_| {}).map(|(_, t)| t.loads).unwrap_or(0);
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        // un attimo perché la navigazione parta
+        std::thread::sleep(Duration::from_millis(300));
+        loop {
+            let Ok(wv) = webview(&app, &id) else { return };
+            match on_wkwebview(&wv, |wk| unsafe { wk.isLoading() }) {
+                Ok(false) => break,
+                Ok(true) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+                _ => return,
+            }
+        }
+        if let Some((win, info)) = registry.update(&id, |t| {
+            if !t.loading {
+                return;
+            }
+            t.loading = false;
+            if let Some(target) = &target {
+                if t.loads == loads_before {
+                    t.error = Some(format!("impossibile aprire {target}: il sito non risponde o l'indirizzo non esiste"));
+                }
+            }
+        }) {
+            emit(&app, &win, "browser:state", info);
+        }
+    });
 }
 
 /// Comportamenti comuni alle WebView del browser: guardia, user agent, stato verso la pagina dell'app, popup.
@@ -75,16 +144,20 @@ fn configure(app: &AppHandle, registry: &Arc<Registry>, window: &str, builder: W
     let (app_new, reg_new, win_new) = (app.clone(), registry.clone(), window.to_string());
     builder
         .user_agent(&SAFARI_UA)
-        // console della pagina per `browser_console` di Claude
-        .initialization_script(CONSOLE_JS)
+        // la pagina accoglie i file trascinati (allegati di claude.ai…): niente gestore di Tauri
+        .disable_drag_drop_handler()
         .on_navigation(move |u| allow_browser_navigation(u, dev.as_ref()))
         .on_download(|_, _| false)
         .on_page_load(move |wv, payload| {
-            let loading = matches!(payload.event(), PageLoadEvent::Started);
+            let started = matches!(payload.event(), PageLoadEvent::Started);
             let url = payload.url().to_string();
             if let Some((win, info)) = reg_load.update(wv.label(), |t| {
-                t.loading = loading;
+                t.loading = started;
                 t.url = url;
+                if started {
+                    t.loads += 1;
+                    t.error = None;
+                }
             }) {
                 emit(&app_load, &win, "browser:state", info);
             }
@@ -115,6 +188,7 @@ fn new_window(app: &AppHandle, registry: &Arc<Registry>, window: &str, url: Url,
         let built = WebviewWindowBuilder::new(app, label, WebviewUrl::External("about:blank".parse().expect("url")))
             .window_features(features)
             .user_agent(&SAFARI_UA)
+            .disable_drag_drop_handler()
             .on_navigation(move |u| allow_browser_navigation(u, dev.as_ref()))
             .on_download(|_, _| false)
             .on_document_title_changed(|w, title| {
@@ -123,7 +197,11 @@ fn new_window(app: &AppHandle, registry: &Arc<Registry>, window: &str, url: Url,
             .title(url.host_str().unwrap_or("Accesso"))
             .build();
         return match built {
-            Ok(window) => NewWindowResponse::Create { window },
+            Ok(window) => {
+                // stesso controller degli script della scheda d'origine: Tauri ci ha appena rimesso i suoi
+                let _ = window.with_webview(|pv| unsafe { strip_app_scripts(&*(pv.inner() as *const objc2_web_kit::WKWebView)) });
+                NewWindowResponse::Create { window }
+            }
             Err(_) => NewWindowResponse::Deny,
         };
     }
@@ -178,22 +256,26 @@ pub fn set_visible(app: &AppHandle, id: &str, visible: bool) -> Result<(), Strin
 }
 
 /// `back`, `forward`, `reload`, `stop`, oppure un URL http(s).
-pub fn go(app: &AppHandle, id: &str, target: &str) -> Result<(), String> {
+pub fn go(app: &AppHandle, registry: &Arc<Registry>, id: &str, target: &str) -> Result<(), String> {
     let wv = webview(app, id)?;
-    let r = match target {
-        "back" => wv.eval("history.back()"),
-        "forward" => wv.eval("history.forward()"),
-        "reload" => wv.reload(),
-        "stop" => wv.eval("window.stop()"),
+    match target {
+        // dalla WKWebView, non da `history` della pagina (che la pagina potrebbe sostituire)
+        "back" => on_wkwebview(&wv, |wk| unsafe { wk.goBack().is_some() }).map(|_| ())?,
+        "forward" => on_wkwebview(&wv, |wk| unsafe { wk.goForward().is_some() }).map(|_| ())?,
+        "reload" => wv.reload().map_err(|e| e.to_string())?,
+        "stop" => on_wkwebview(&wv, |wk| unsafe { wk.stopLoading() })?,
         url => {
             let u = Url::parse(url).map_err(|_| format!("indirizzo non valido: {url}"))?;
             if !matches!(u.scheme(), "http" | "https") || !allow_browser_navigation(&u, dev_url(app).as_ref()) {
                 return Err(format!("indirizzo non ammesso: {url}"));
             }
-            wv.navigate(u)
+            wv.navigate(u.clone()).map_err(|e| e.to_string())?;
+            watch_loading(app, registry, id, Some(u.as_str()));
+            return Ok(());
         }
-    };
-    r.map_err(|e| e.to_string())
+    }
+    watch_loading(app, registry, id, None);
+    Ok(())
 }
 
 pub fn close(app: &AppHandle, id: &str) {

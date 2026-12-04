@@ -50,7 +50,8 @@ pub fn run() {
         .manage(claude::sessions::SessionWatchers::default())
         .manage(claude::sessions::MetaCache::default())
         .manage(claude::delete::DeletePrompts::default())
-        .plugin(tauri_plugin_opener::init())
+        // niente script dell'opener che intercetta i link: la pagina dell'app li gestisce da sé (links.ts, openExternal)
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(move |app| {
             let dir = app.path().home_dir()?.join("Library/Application Support/CodeArt");
             let store = store::Store::open(&dir.join("codeart.db"))?;

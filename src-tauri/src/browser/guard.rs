@@ -97,6 +97,26 @@ mod tests {
         assert!(seen >= 2);
     }
 
+    /// Tauri mette in ogni WebView il ponte IPC e gli script dei plugin (dialog sostituisce `confirm`/`alert`, opener
+    /// intercetta i link `target=_blank`): nelle pagine del browser vanno tolti prima di caricare il sito.
+    #[test]
+    fn browser_pages_get_none_of_the_app_scripts() {
+        let view = include_str!("view.rs");
+        let open = view.split("pub fn open(").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let (create, rest) = open.split_once("add_child(").unwrap();
+        assert!(create.contains("ABOUT_BLANK"), "la scheda nasce vuota");
+        let strip = rest.find("strip_app_scripts").expect("toglie gli script dell'app");
+        let navigate = rest.find(".navigate(").expect("poi carica il sito");
+        assert!(strip < navigate, "prima si tolgono gli script, poi si naviga");
+        let popup = view.split("fn new_window(").nth(1).unwrap();
+        assert!(popup.contains("strip_app_scripts"), "anche i popup");
+        let strip_fn = view.split("fn strip_app_scripts(").nth(1).unwrap();
+        for call in ["removeAllUserScripts", "removeScriptMessageHandlerForName", "CONSOLE_JS"] {
+            assert!(strip_fn.contains(call), "{call}");
+        }
+        assert!(include_str!("../lib.rs").contains("open_js_links_on_click(false)"), "niente intercettazione dei link dell'opener");
+    }
+
     #[test]
     fn browser_labels_are_not_project_window_labels() {
         assert!(!BROWSER_LABEL_PREFIX.starts_with(crate::projects::PROJECT_PREFIX));

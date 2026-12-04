@@ -102,17 +102,18 @@ impl<N: Native> Agent<N> {
             .ok_or_else(|| NO_TAB.to_string())
     }
 
-    /// Aspetta che la pagina finisca di caricare; `false` se il tempo è scaduto.
-    fn wait_load(&self, id: &str, timeout: Duration) -> bool {
+    /// Aspetta che la pagina finisca di caricare: `Ok(false)` se il tempo è scaduto, `Err` se il caricamento non è
+    /// riuscito (server spento, indirizzo inesistente…).
+    fn wait_load(&self, id: &str, timeout: Duration) -> Result<bool, String> {
         let deadline = Instant::now() + timeout;
         loop {
             match self.registry.update(id, |_| {}) {
-                Some((_, t)) if !t.loading => return true,
-                None => return true, // chiusa nel frattempo
+                Some((_, t)) if !t.loading => return t.error.map_or(Ok(true), Err),
+                None => return Ok(true), // chiusa nel frattempo
                 _ => {}
             }
             if Instant::now() >= deadline {
-                return false;
+                return Ok(false);
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -164,7 +165,7 @@ impl<N: Native> Agent<N> {
                 let info = self.native.open(&window, &url)?;
                 self.registry.set_last_used(&ctx.session_id, &info.id);
                 self.native.front(&window, &info.id);
-                let loaded = self.wait_load(&info.id, self.load_timeout);
+                let loaded = self.wait_load(&info.id, self.load_timeout)?;
                 return text(format!("aperta {}", self.page_line(&window, &info.id, loaded)));
             }
             _ => {}
@@ -189,9 +190,12 @@ impl<N: Native> Agent<N> {
                     url => (http_url(url)?, self.load_timeout),
                 };
                 front();
-                self.registry.update(&id, |t| t.loading = true);
+                self.registry.update(&id, |t| {
+                    t.loading = true;
+                    t.error = None;
+                });
                 self.native.navigate(&id, &target)?;
-                let loaded = self.wait_load(&id, timeout);
+                let loaded = self.wait_load(&id, timeout)?;
                 text(self.page_line(&window, &id, loaded))
             }
             "browser_read_page" => text(self.native.agent(&id, "readPage", &page_args)?),
@@ -245,7 +249,7 @@ impl Native for TauriNative {
         Ok(info)
     }
     fn navigate(&self, id: &str, target: &str) -> Result<(), String> {
-        super::view::go(&self.app, id, target)
+        super::view::go(&self.app, &self.registry, id, target)
     }
     fn front(&self, window: &str, id: &str) {
         super::view::emit(&self.app, window, "browser:front", json!({ "id": id }));
@@ -287,6 +291,8 @@ mod tests {
         log: Mutex<Vec<String>>,
         /// la pagina non finisce mai di caricare
         never_loads: bool,
+        /// il sito non risponde (WebKit smette di caricare senza aver aperto nulla)
+        fails: bool,
     }
 
     impl Native for Fake {
@@ -296,8 +302,14 @@ mod tests {
         fn open(&self, window: &str, url: &str) -> Result<crate::browser::registry::TabInfo, String> {
             self.log.lock().unwrap().push(format!("open {url}"));
             let info = self.registry.create(window, url);
+            let fails = self.fails;
             if !self.never_loads {
-                self.registry.update(&info.id, |t| t.loading = false);
+                self.registry.update(&info.id, |t| {
+                    t.loading = false;
+                    if fails {
+                        t.error = Some(format!("impossibile aprire {url}: il sito non risponde"));
+                    }
+                });
             }
             Ok(info)
         }
@@ -370,6 +382,13 @@ mod tests {
             assert!(a.call(&ctx("s1"), "browser_open", &json!({ "url": url })).is_err(), "{url}");
         }
         assert!(log(&a).is_empty());
+    }
+
+    #[test]
+    fn a_page_that_cannot_load_is_an_error_not_a_slow_page() {
+        let (a, _) = agent(Fake { fails: true, ..Default::default() });
+        let err = a.call(&ctx("s1"), "browser_open", &json!({"url": "http://localhost:5173/"})).unwrap_err();
+        assert!(err.contains("il sito non risponde"), "{err}");
     }
 
     #[test]

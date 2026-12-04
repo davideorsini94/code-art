@@ -386,7 +386,7 @@ class EditorStore {
     if (!t?.browser) return
     Object.assign(t.browser, { url: info.url, title: info.title, loading: info.loading, canBack: info.canBack, canForward: info.canForward })
     t.name = browserName(t.browser)
-    t.message = undefined
+    t.message = info.error ?? undefined
   }
 
   /** La scheda vuota `key` ha ora la sua pagina nel core: prende la chiave della scheda del core. */

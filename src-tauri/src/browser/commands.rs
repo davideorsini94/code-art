@@ -73,7 +73,7 @@ pub async fn browser_activate(window: Webview, registry: State<'_, Arc<Registry>
 #[tauri::command]
 pub async fn browser_go(app: AppHandle, window: Webview, registry: State<'_, Arc<Registry>>, id: String, target: String) -> Result<()> {
     owned(&registry, &window, &id)?;
-    view::go(&app, &id, target.trim())
+    view::go(&app, &registry, &id, target.trim())
 }
 
 #[tauri::command]

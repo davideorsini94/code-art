@@ -55,6 +55,15 @@ describe('browser store', () => {
     expect(editor.activeTab?.name).toBe('Claude')
   })
 
+  it('a page that could not load shows its error and stops spinning', async () => {
+    await browser.open('localhost:5173')
+    emit('browser:state', tab({ url: 'http://localhost:5173/', loading: false, error: 'impossibile aprire http://localhost:5173/: il sito non risponde' }))
+    expect(editor.activeTab?.browser?.loading).toBe(false)
+    expect(editor.activeTab?.message).toContain('il sito non risponde')
+    emit('browser:state', tab({ url: 'http://localhost:5173/', loading: true, error: null }))
+    expect(editor.activeTab?.message).toBeUndefined()
+  })
+
   it('a tab opened by the core (Claude, target=_blank) is added without creating another', async () => {
     emit('browser:opened', tab({ id: 'browser-7', url: 'https://example.com/' }))
     expect(browserCreate).not.toHaveBeenCalled()

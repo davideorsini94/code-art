@@ -275,4 +275,6 @@ export interface BrowserTab {
   canBack: boolean
   canForward: boolean
   active: boolean
+  /** Ultimo caricamento non riuscito (server spento, indirizzo inesistente…). */
+  error?: string | null
 }

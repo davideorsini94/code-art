@@ -18,6 +18,11 @@ pub struct TabInfo {
     pub can_forward: bool,
     /// La scheda mostrata nell'editor della sua finestra (al più una per finestra; la decide la pagina dell'app).
     pub active: bool,
+    /// Ultimo caricamento non riuscito (server spento, indirizzo inesistente…); si azzera al successivo.
+    pub error: Option<String>,
+    /// Caricamenti avviati (per capire se una navigazione è partita davvero).
+    #[serde(skip)]
+    pub loads: u64,
 }
 
 #[derive(Default)]
@@ -48,6 +53,8 @@ impl Registry {
             can_back: false,
             can_forward: false,
             active: false,
+            error: None,
+            loads: 0,
         };
         g.tabs.push((window.to_string(), info.clone()));
         info
