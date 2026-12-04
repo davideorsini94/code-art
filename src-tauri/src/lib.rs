@@ -6,6 +6,7 @@ pub mod git;
 pub mod fs_tree;
 mod github;
 mod lifecycle;
+mod limits;
 mod lsp;
 mod projects;
 mod pty;
