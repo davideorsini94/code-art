@@ -11,6 +11,9 @@ vi.mock('../lib/ipc', () => ({
   fsReadBytes: vi.fn(async () => new Uint8Array([1, 2, 3])),
   fsWrite: vi.fn(async () => 2),
   asFsError: (e: unknown) => (e && typeof e === 'object' && 'code' in e ? e : { code: 'io', message: String(e) }),
+  browserSetBounds: vi.fn(async () => {}),
+  browserSetVisible: vi.fn(async () => {}),
+  browserClose: vi.fn(async () => {}),
 }))
 const diffOptions = vi.hoisted(() => vi.fn())
 const zones = vi.hoisted(() => ({ list: [] as { afterLineNumber: number; domNode: HTMLElement }[] }))
@@ -68,6 +71,22 @@ afterEach(() => {
   cleanup()
   editor.tabs = []
   editor.active = null
+})
+
+describe('EditorPane browser tabs', () => {
+  it('a browser tab has a globe, the page url as tooltip and shows the browser instead of Monaco', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    render(EditorPane)
+    editor.addBrowser({ id: 'browser-1', url: 'https://claude.ai/new', title: 'Claude', loading: false, canBack: false, canForward: false, active: false })
+    flushSync()
+    expect(screen.getByRole('tab', { name: /Claude/ })).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'Indirizzo' }) as HTMLInputElement).value).toBe('https://claude.ai/new')
+    expect(screen.getByTestId('editors').classList.contains('hidden')).toBe(true)
+    editor.requestClose('browser:browser-1')
+    flushSync()
+    expect(screen.queryByRole('textbox', { name: 'Indirizzo' })).toBeNull()
+    vi.unstubAllGlobals()
+  })
 })
 
 describe('EditorPane markdown tabs', () => {

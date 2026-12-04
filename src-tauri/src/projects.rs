@@ -392,18 +392,49 @@ pub fn rebuild_menu(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::select_all(app, Some("Seleziona tutto"))?,
         ],
     )?;
+    // scorciatoie dell'app anche con la tastiera dentro una pagina del browser interno: lì i `keydown` non arrivano
+    // alla pagina dell'app, mentre i tasti non gestiti dalla pagina web passano al menu (`on_menu_event` → `menu:key`)
+    let view = Submenu::with_id(app, "view", "Vista", true)?;
+    for (title, id, accel) in MENU_KEYS {
+        view.append(&MenuItem::with_id(app, format!("key:{id}"), *title, true, Some(*accel))?)?;
+    }
     let window = Submenu::with_items(
         app,
         "Finestra",
         true,
         &[&PredefinedMenuItem::minimize(app, Some("Riduci a icona"))?],
     )?;
-    app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &window])?)?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])?)?;
     Ok(())
 }
 
+/// Voci del menu «Vista»: titolo, nome passato alla pagina (`src/lib/menukeys.ts`), scorciatoia.
+const MENU_KEYS: &[(&str, &str, &str)] = &[
+    ("Apri file…", "palette-files", "CmdOrCtrl+P"),
+    ("Comandi…", "palette-commands", "CmdOrCtrl+Shift+P"),
+    ("Cerca ovunque…", "palette-all", "CmdOrCtrl+K"),
+    ("Nuova scheda browser", "browser-new", "CmdOrCtrl+T"),
+    ("Barra dell'indirizzo", "browser-address", "CmdOrCtrl+L"),
+];
+
+/// Nome della scorciatoia di una voce del menu «Vista» (`key:<nome>`), solo se è tra quelle note.
+fn menu_key(id: &str) -> Option<&'static str> {
+    let name = id.strip_prefix("key:")?;
+    MENU_KEYS.iter().find(|(_, k, _)| *k == name).map(|(_, k, _)| *k)
+}
+
 pub fn on_menu_event(app: &AppHandle, id: &str) {
-    if id == "quit" {
+    if let Some(key) = menu_key(id) {
+        // alla finestra di progetto in primo piano; prima la tastiera torna alla pagina dell'app (era nella pagina web)
+        if let Some(win) = app.windows().into_values().find(|w| w.is_focused().unwrap_or(false)) {
+            if let Some(pid) = project_id_of_label(win.label()) {
+                if let Some(main) = app.get_webview(win.label()) {
+                    let _ = main.set_focus();
+                }
+                emit_to_project(app, pid, "menu:key", key);
+            }
+        }
+    } else if id == "quit" {
         crate::lifecycle::request_quit(app);
     } else if id == "open_folder" {
         pick_and_open(app);
@@ -541,6 +572,18 @@ pub fn project_setting_set(window: Webview, store: State<Store>, key: String, va
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn menu_shortcuts_map_only_to_known_keys() {
+        assert_eq!(super::menu_key("key:palette-files"), Some("palette-files"));
+        assert_eq!(super::menu_key("key:browser-address"), Some("browser-address"));
+        for (_, id, _) in super::MENU_KEYS {
+            assert_eq!(super::menu_key(&format!("key:{id}")), Some(*id));
+        }
+        assert_eq!(super::menu_key("key:rm"), None);
+        assert_eq!(super::menu_key("palette-files"), None);
+        assert_eq!(super::menu_key("quit"), None);
+    }
+
     use super::*;
     use crate::store::{Project, Store};
 

@@ -1,4 +1,5 @@
 import { projectPickAndAddFolder, projectPickAndOpen } from '../ipc'
+import { browser } from '../stores/browser.svelte'
 import { conversations } from '../stores/conversations.svelte'
 import { projectStore } from '../stores/project.svelte'
 import { git } from '../stores/git.svelte'
@@ -148,6 +149,7 @@ export type Command = { id: string; title: string; run(): void }
 
 export const commands: Command[] = [
   { id: 'conv.new', title: 'Nuova conversazione', run: () => void conversations.create() },
+  { id: 'browser.new', title: 'Nuova scheda browser', run: () => void browser.newTab() },
   { id: 'project.open', title: 'Apri cartella', run: () => void projectPickAndOpen() },
   {
     id: 'project.addFolder',

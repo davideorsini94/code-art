@@ -1,7 +1,7 @@
 import { listenProject } from '../events'
-import { asFsError, dbQueryClose, fsRead, fsWrite, sshRead, sshWrite } from '../ipc'
+import { asFsError, browserClose, dbQueryClose, fsRead, fsWrite, sshRead, sshWrite } from '../ipc'
 import { projectStore } from './project.svelte'
-import type { DbKind, FileContent, FsChanged } from '../types'
+import type { BrowserTab, DbKind, FileContent, FsChanged } from '../types'
 import { previewPolicy } from '../md-policy'
 import { isBinaryViewer, viewerFor, type MarkdownMode, type Viewer } from '../viewers'
 
@@ -91,6 +91,22 @@ export type Tab = {
   viewer: Viewer
   /** Scheda query database: il testo si salva da solo; è "modificata" solo con modifiche della griglia non applicate. */
   query?: QueryInfo
+  /** Scheda del browser interno; `id` null finché non si scrive il primo indirizzo (scheda vuota). */
+  browser?: BrowserInfo
+}
+
+export type BrowserInfo = { id: string | null; url: string; title: string; loading: boolean; canBack: boolean; canForward: boolean }
+
+export const browserKey = (id: string) => `browser:${id}`
+
+/** Nome della scheda browser: il titolo della pagina, altrimenti l'host. */
+function browserName(b: BrowserInfo): string {
+  if (b.title.trim()) return b.title.trim()
+  try {
+    return new URL(b.url).host || 'Nuova scheda'
+  } catch {
+    return 'Nuova scheda'
+  }
 }
 
 function baseName(p: string) {
@@ -348,11 +364,64 @@ class EditorStore {
   }
 
   /** Chiude la scheda (chiave) senza chiedere. */
+  private emptyBrowsers = 0
+
+  /** Scheda browser: da una scheda del core (`info`) o vuota (solo la barra dell'indirizzo). La stessa scheda del
+   *  core non si aggiunge due volte. Restituisce la chiave. */
+  addBrowser(info: BrowserTab | null, activate = true): string {
+    const key = info ? browserKey(info.id) : `browser:new${++this.emptyBrowsers}`
+    if (!this.tabs.some((t) => t.key === key)) {
+      const browser: BrowserInfo = info
+        ? { id: info.id, url: info.url, title: info.title, loading: info.loading, canBack: info.canBack, canForward: info.canForward }
+        : { id: null, url: '', title: '', loading: false, canBack: false, canForward: false }
+      this.tabs = [...this.tabs, { ...this.blank(key), key, name: browserName(browser), viewer: 'text', browser }]
+    }
+    if (activate) this.active = key
+    return key
+  }
+
+  /** Nuovo stato dal core (`browser:state`). */
+  updateBrowser(info: BrowserTab) {
+    const t = this.tabs.find((x) => x.browser?.id === info.id)
+    if (!t?.browser) return
+    Object.assign(t.browser, { url: info.url, title: info.title, loading: info.loading, canBack: info.canBack, canForward: info.canForward })
+    t.name = browserName(t.browser)
+    t.message = undefined
+  }
+
+  /** La scheda vuota `key` ha ora la sua pagina nel core: prende la chiave della scheda del core. */
+  bindBrowser(key: string, info: BrowserTab) {
+    const t = this.tabs.find((x) => x.key === key)
+    if (!t) return
+    const wasActive = this.active === key
+    t.key = browserKey(info.id)
+    t.path = t.key
+    t.browser = { id: info.id, url: info.url, title: info.title, loading: info.loading, canBack: info.canBack, canForward: info.canForward }
+    t.name = browserName(t.browser)
+    t.message = undefined
+    if (wasActive) this.active = t.key
+  }
+
+  /** Errore di una scheda browser (apertura o navigazione rifiutata). */
+  browserError(key: string, message: string) {
+    const t = this.tabs.find((x) => x.key === key)
+    if (t) t.message = message
+  }
+
+  /** La pagina è già chiusa nel core (`browser:closed`): via la scheda, senza richiamare il core. */
+  removeBrowser(id: string) {
+    const key = browserKey(id)
+    const t = this.tabs.find((x) => x.key === key)
+    if (t?.browser) t.browser.id = null
+    this.close(key)
+  }
+
   close(key: string) {
     const i = this.tabs.findIndex((t) => t.key === key)
     if (i < 0) return
     const t = this.tabs[i]
     this.tabs = this.tabs.filter((x) => x.key !== key)
+    if (t.browser?.id) void Promise.resolve(browserClose(t.browser.id)).catch(() => {})
     this.appliers.delete(key)
     if (t.query?.resultId !== undefined) void Promise.resolve(dbQueryClose(t.query.resultId)).catch(() => {})
     if (this.closing === key) this.closing = null
