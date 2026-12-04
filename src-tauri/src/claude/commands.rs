@@ -51,7 +51,7 @@ pub async fn limits_state(app: AppHandle, window: Webview, session_id: String) -
     let limits = app.state::<std::sync::Arc<crate::limits::controller::Limits>>().inner().clone();
     with_engine(app, window, move |e, pid| {
         e.check_owned(pid, &session_id)?;
-        Ok(serde_json::json!({ "sessionId": session_id, "rule": limits.rule(&session_id), "usage": limits.usage(i64::MAX) }))
+        Ok(serde_json::json!({ "sessionId": session_id, "rule": limits.rule(&session_id), "usage": limits.cached() }))
     })
     .await
 }

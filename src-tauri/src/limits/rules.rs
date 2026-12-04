@@ -92,6 +92,23 @@ pub fn decide(rule: &UsageRule, usage: Option<&Usage>, working: bool, now: i64) 
     }
     if let Some(window) = r.paused_window.clone() {
         let limit = Limit::from_key(&window).unwrap_or(Limit::Weekly);
+        // pausa senza ora di azzeramento (non letta): la prende da una lettura successiva, o vede che il limite si
+        // è azzerato (la lettura che ha fatto scattare la pausa era sopra soglia, la cache tiene la più recente)
+        if r.paused_until.is_none()
+            && let Some(threshold) = limit.threshold(&r)
+            && let Some(w) = usage.and_then(|u| limit.reading(u)).filter(|w| fresh(w, now))
+        {
+            if w.pct < f64::from(threshold) {
+                if r.auto_resume {
+                    r.paused_window = None;
+                    return (r, vec![Action::Resume { limit }]);
+                }
+                // resta in pausa finché l'utente non scrive, ma ora si sa che la finestra è finita
+                r.paused_until = Some(now);
+            } else {
+                r.paused_until = w.resets_at;
+            }
+        }
         if r.paused_until.is_some_and(|t| now >= t + RESUME_DELAY) && r.auto_resume {
             r.paused_window = None;
             r.paused_until = None;
@@ -145,10 +162,20 @@ pub fn user_override(rule: &UsageRule, usage: Option<&Usage>, now: i64) -> Usage
     for l in LIMITS {
         let Some(threshold) = l.threshold(&r) else { continue };
         let reading = usage.and_then(|u| l.reading(u)).filter(|w| fresh(w, now));
-        let over = reading.is_some_and(|w| w.pct >= f64::from(threshold));
-        if over || paused == Some(l) {
-            let until = reading.and_then(|w| w.resets_at).or(if paused == Some(l) { r.paused_until } else { None });
-            *l.suspended(&mut r) = until.or(Some(now + 5 * 3600));
+        let until = match reading {
+            // oltre la soglia adesso: sospesa fino all'azzeramento di questa finestra
+            Some(w) if w.pct >= f64::from(threshold) => Some(w.resets_at.unwrap_or(now + 5 * 3600)),
+            // in pausa per questo limite e la finestra non è ancora finita
+            _ if paused == Some(l) => match r.paused_until {
+                Some(t) if t > now => Some(t),
+                Some(_) => None,
+                None if reading.is_none() => Some(now + 5 * 3600),
+                None => None,
+            },
+            _ => None,
+        };
+        if until.is_some() {
+            *l.suspended(&mut r) = until;
         }
     }
     r.paused_window = None;
@@ -279,4 +306,46 @@ mod tests {
         assert!(decide(&rule(), Some(&usage(None, None)), true, NOW).1.is_empty());
         assert!(decide(&rule(), None, true, NOW).1.is_empty());
     }
+
+    #[test]
+    fn a_user_message_after_the_paused_window_reset_does_not_suspend_the_next_window() {
+        // in pausa fino a RESET, senza ripresa automatica; l'utente scrive dopo l'azzeramento, con in cache una
+        // lettura della finestra nuova (3%): la regola resta attiva per la finestra nuova
+        let r = UsageRule { paused_window: Some("weekly".into()), paused_until: Some(RESET), ..rule() };
+        let next = Usage { five_hour: None, weekly: Some(Window { pct: 3.0, resets_at: Some(RESET + 7 * 86_400), label: "x".into() }), at: RESET + 50 };
+        let out = user_override(&r, Some(&next), RESET + 100);
+        assert_eq!(out.suspended_weekly_until, None);
+        assert_eq!(out.paused_window, None);
+    }
+
+    #[test]
+    fn a_user_message_while_still_paused_suspends_until_the_pause_ends() {
+        let r = UsageRule { paused_window: Some("weekly".into()), paused_until: Some(RESET), ..rule() };
+        let out = user_override(&r, None, NOW);
+        assert_eq!(out.suspended_weekly_until, Some(RESET));
+        assert_eq!(out.paused_window, None);
+    }
+
+    #[test]
+    fn a_pause_without_a_reset_time_takes_it_from_a_later_reading() {
+        let r = UsageRule { paused_window: Some("weekly".into()), paused_until: None, auto_resume: true, ..rule() };
+        let (out, actions) = decide(&r, Some(&usage(None, Some(85.0))), false, NOW);
+        assert_eq!(out.paused_until, Some(RESET));
+        assert!(actions.is_empty(), "{actions:?}");
+    }
+
+    #[test]
+    fn a_pause_without_a_reset_time_resumes_when_a_reading_shows_the_limit_has_reset() {
+        let r = UsageRule { paused_window: Some("weekly".into()), paused_until: None, auto_resume: true, ..rule() };
+        let (out, actions) = decide(&r, Some(&usage(None, Some(2.0))), false, NOW);
+        assert_eq!(actions, vec![Action::Resume { limit: Limit::Weekly }]);
+        assert_eq!(out.paused_window, None);
+        // senza «riprendi da solo» resta in pausa finché l'utente non scrive
+        let (out, actions) = decide(&UsageRule { auto_resume: false, ..r }, Some(&usage(None, Some(2.0))), false, NOW);
+        assert!(actions.is_empty());
+        assert_eq!(out.paused_window.as_deref(), Some("weekly"));
+        assert_eq!(out.paused_until, Some(NOW), "finestra finita: niente più letture per questa pausa");
+        assert_eq!(user_override(&out, Some(&usage(None, Some(2.0))), NOW + 10).suspended_weekly_until, None);
+    }
+
 }

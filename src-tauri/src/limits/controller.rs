@@ -62,6 +62,11 @@ impl Limits {
         self.cache.get()
     }
 
+    /// Ultima lettura nota, senza interrogare la CLI (per la pagina all'apertura di una conversazione).
+    pub fn cached(&self) -> Option<Usage> {
+        self.cache.get()
+    }
+
     /// Ora del controllore (iniettata nei test).
     pub fn now(&self) -> Option<i64> {
         Some((self.now)())
@@ -211,7 +216,10 @@ impl Limits {
     pub fn tick(&self) {
         let rules = self.store.usage_rule_list().unwrap_or_default();
         let now = (self.now)();
-        let busy = rules.iter().any(|r| self.ops().is_some_and(|o| o.working(&r.session_id)));
+        // si legge mentre lavora una conversazione con regola, o se una pausa non sa quando finisce
+        let busy = rules
+            .iter()
+            .any(|r| (r.paused_window.is_some() && r.paused_until.is_none()) || self.ops().is_some_and(|o| o.working(&r.session_id)));
         let due = {
             let mut last = self.last_poll.lock().unwrap_or_else(|e| e.into_inner());
             let due = busy && now - *last >= POLL_EVERY;
@@ -417,4 +425,50 @@ mod tests {
         e.limits.on_turn_start("s1");
         assert!(log(&e).is_empty());
     }
+
+    #[test]
+    fn a_pause_without_a_reset_time_keeps_reading_the_limits_even_when_nothing_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        store.insert_owned_conversation("p1", "s1", "/Users/dev/x", None, "default").unwrap();
+        let polls = Arc::new(AtomicI64::new(0));
+        let p = polls.clone();
+        let clock = Arc::new(AtomicI64::new(T0));
+        let c = clock.clone();
+        let limits = Limits::new(
+            store.clone(),
+            Box::new(move || {
+                p.fetch_add(1, Ordering::SeqCst);
+                None
+            }),
+            Box::new(move || c.load(Ordering::SeqCst)),
+        );
+        limits.set_ops(Arc::new(Fake::default()));
+        let rule = UsageRule { session_id: "s1".into(), weekly_pct: Some(80), auto_resume: true, paused_window: Some("weekly".into()), ..Default::default() };
+        store.usage_rule_set(&rule).unwrap();
+        clock.store(T0 + POLL_EVERY, Ordering::SeqCst);
+        limits.tick();
+        assert_eq!(polls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_page_reads_the_last_known_limits_without_starting_the_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        let polls = Arc::new(AtomicI64::new(0));
+        let p = polls.clone();
+        let limits = Limits::new(
+            store,
+            Box::new(move || {
+                p.fetch_add(1, Ordering::SeqCst);
+                None
+            }),
+            Box::new(|| T0),
+        );
+        assert!(limits.cached().is_none());
+        limits.on_usage(weekly(40.0, T0));
+        assert_eq!(limits.cached().map(|u| u.at), Some(T0));
+        assert_eq!(polls.load(Ordering::SeqCst), 0);
+    }
+
 }
