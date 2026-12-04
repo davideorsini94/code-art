@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../../lib/browser/overlay.svelte'
   import { tooltip } from '../../lib/tooltip'
   import { db, type DbQueryRequest } from '../../lib/stores/db.svelte'
   import Icon from '../Icon.svelte'
@@ -103,7 +104,7 @@
 
 {#if menu}
   {@const m = menu}
-  <div class="menu glass-strong" style:left="{m.x}px" style:top="{m.y}px" role="menu">
+  <div use:overlay class="menu glass-strong" style:left="{m.x}px" style:top="{m.y}px" role="menu">
     <button role="menuitem" use:tooltip={'Apre una scheda query vuota'} onclick={() => { const { table: _t, collection: _c, ...rest } = m.req; menu = null; open(rest) }}>Nuova query</button>
     {#if m.openable}
       <button role="menuitem" use:tooltip={'Apre la tabella o la collezione in una scheda query'} onclick={() => { menu = null; open(m.req) }}>Apri</button>

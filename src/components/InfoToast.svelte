@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import Icon from './Icon.svelte'
   import { tooltip } from '../lib/tooltip'
 
@@ -7,7 +8,7 @@
 </script>
 
 {#if message}
-  <div class="toast" role="status" aria-live="polite">
+  <div use:overlay class="toast" role="status" aria-live="polite">
     <span class="msg">{message}</span>
     <button class="x" aria-label="Chiudi il messaggio" use:tooltip={'Chiudi il messaggio'} onclick={onclose}><Icon name="x" size={14} /></button>
   </div>

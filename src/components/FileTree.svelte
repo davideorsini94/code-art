@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import { onMount } from 'svelte'
   import { listenProject } from '../lib/events'
   import { PATH_DRAG_TYPE, relativeToFolders } from '../lib/conv/paths'
@@ -257,7 +258,7 @@
 </div>
 
 {#if menu}
-  <div class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
+  <div use:overlay class="menu glass-strong" style:left="{menu.x}px" style:top="{menu.y}px" role="menu">
     {#if menu.entry.isDir}
       <button role="menuitem" aria-disabled={readOnly} use:tooltip={readOnly ? 'Cartella non fidata: sola lettura' : 'Crea un nuovo file in questa cartella'} onclick={() => !readOnly && startNew('file', menu!.entry.path)}>Nuovo file</button>
       <button role="menuitem" aria-disabled={readOnly} use:tooltip={readOnly ? 'Cartella non fidata: sola lettura' : 'Crea una nuova cartella qui dentro'} onclick={() => !readOnly && startNew('dir', menu!.entry.path)}>Nuova cartella</button>

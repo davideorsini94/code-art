@@ -2,7 +2,8 @@
   import { onDestroy, tick } from 'svelte'
   import Icon from './Icon.svelte'
   import { tooltip } from '../lib/tooltip'
-  import { browserSetBounds, browserSetVisible } from '../lib/ipc'
+  import { browserSetBounds, browserSetVisible, browserSnapshot } from '../lib/ipc'
+  import { overlays } from '../lib/browser/overlay.svelte'
   import { openExternal } from '../lib/external'
   import { browser } from '../lib/stores/browser.svelte'
   import type { Tab } from '../lib/stores/editor.svelte'
@@ -37,14 +38,36 @@
     }
   })
 
-  // la WebView nativa segue il segnaposto ed è visibile solo con la scheda in vista
+  // qualcosa dell'app (palette, menu, dialogo, avviso, suggerimento) cade nello spazio della pagina? Si controlla al
+  // fotogramma dopo: i menu si posizionano appena montati
+  let covered = $state(false)
+  $effect(() => {
+    void overlays.version
+    const area = size
+    requestAnimationFrame(() => (covered = overlays.covers(area)))
+  })
+
+  // istantanea mostrata al posto della pagina mentre è coperta (la vista nativa starebbe sopra all'elemento dell'app)
+  let snap = $state<string | null>(null)
+
+  // la WebView nativa segue il segnaposto ed è visibile solo con la scheda in vista e niente sopra
   let lastVisible: boolean | null = null
   $effect(() => {
     const id = b.id
     if (!id) return
     const { x, y, w, h } = size
-    const visible = shown
+    const cover = shown && covered
+    const visible = shown && !covered
     void (async () => {
+      if (cover && !snap) {
+        // prima l'istantanea, poi si nasconde (una vista nascosta darebbe un'immagine vuota)
+        const bytes = await browserSnapshot(id).catch(() => null)
+        if (bytes?.length && covered) snap = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }))
+      }
+      if (!cover && snap) {
+        URL.revokeObjectURL(snap)
+        snap = null
+      }
       if (visible) await browserSetBounds(id, x, y, w, h).catch(() => {})
       if (visible !== lastVisible) {
         lastVisible = visible
@@ -55,6 +78,7 @@
 
   onDestroy(() => {
     if (b.id) void browserSetVisible(b.id, false).catch(() => {})
+    if (snap) URL.revokeObjectURL(snap)
   })
 
   // ⌘L dal menu nativo (anche con la tastiera dentro la pagina web)
@@ -129,6 +153,7 @@
   {#if tab.message}<div class="err" role="alert">{tab.message}</div>{/if}
   <div class="hole" bind:this={hole}>
     {#if !b.id}<p class="empty">Scrivi un indirizzo nella barra in alto e premi Invio</p>{/if}
+    {#if snap}<img class="snap" src={snap} alt="Istantanea della pagina" />{/if}
   </div>
 </div>
 
@@ -143,5 +168,6 @@
   .address:focus { border-color: var(--accent-line); }
   .err { padding: 6px 12px; font-size: 12px; color: var(--err); border-bottom: 1px solid var(--edge); }
   .hole { flex: 1; min-height: 0; position: relative; }
+  .snap { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
   .empty { margin: 0; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 13px; }
 </style>

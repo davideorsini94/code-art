@@ -9,6 +9,7 @@ const ipc = vi.hoisted(() => ({
   browserCreate: vi.fn(async (..._a: unknown[]) => ({})),
   browserClose: vi.fn(async (..._a: unknown[]) => {}),
   browserActivate: vi.fn(async (..._a: unknown[]) => {}),
+  browserSnapshot: vi.fn(async (..._a: unknown[]) => new Uint8Array([137, 80, 78, 71])),
 }))
 vi.mock('../lib/ipc', () => ipc)
 const openExternal = vi.fn((_h: string) => true as const)
@@ -26,6 +27,7 @@ class RO {
 let rect = { x: 300, y: 80, width: 640, height: 480 }
 
 import BrowserPane from './BrowserPane.svelte'
+import { overlays } from '../lib/browser/overlay.svelte'
 import { editor, type Tab } from '../lib/stores/editor.svelte'
 
 /** Scheda browser vera dell'editor (i pulsanti la cercano lì), con lo stato voluto. */
@@ -39,6 +41,8 @@ function tab(over: Partial<NonNullable<Tab['browser']>> = {}): Tab {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', RO)
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:istantanea', revokeObjectURL: () => {} }))
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0))
   rect = { x: 300, y: 80, width: 640, height: 480 }
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ ...rect, top: rect.y, left: rect.x, right: rect.x + rect.width, bottom: rect.y + rect.height, toJSON: () => ({}) }) as DOMRect)
 })
@@ -111,6 +115,42 @@ describe('BrowserPane', () => {
     unmount()
     await tick()
     expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', false)
+  })
+
+  it('something of the app drawn over the page swaps it for a snapshot, then the page comes back', async () => {
+    render(BrowserPane, { tab: tab(), active: true })
+    resize?.()
+    await tick()
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', true)
+    const menu = document.createElement('div')
+    menu.getBoundingClientRect = () => ({ x: 400, y: 100, width: 200, height: 100, left: 400, top: 100, right: 600, bottom: 200, toJSON: () => ({}) }) as DOMRect
+    document.body.append(menu)
+    const release = overlays.add(menu)
+    await tick()
+    await tick()
+    expect(ipc.browserSnapshot).toHaveBeenCalledWith('browser-1')
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', false)
+    expect((screen.getByRole('img', { name: 'Istantanea della pagina' }) as HTMLImageElement).src).toBe('blob:istantanea')
+    release()
+    await tick()
+    await tick()
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', true)
+    expect(screen.queryByRole('img', { name: 'Istantanea della pagina' })).toBeNull()
+    menu.remove()
+  })
+
+  it('an overlay elsewhere (a menu over the sidebar) leaves the page alone', async () => {
+    render(BrowserPane, { tab: tab(), active: true })
+    resize?.()
+    await tick()
+    const menu = document.createElement('div')
+    menu.getBoundingClientRect = () => ({ x: 10, y: 100, width: 150, height: 100, left: 10, top: 100, right: 160, bottom: 200, toJSON: () => ({}) }) as DOMRect
+    const release = overlays.add(menu)
+    await tick()
+    await tick()
+    expect(ipc.browserSnapshot).not.toHaveBeenCalled()
+    expect(ipc.browserSetVisible).toHaveBeenLastCalledWith('browser-1', true)
+    release()
   })
 
   it('an empty tab is just the address bar, ready to type', async () => {

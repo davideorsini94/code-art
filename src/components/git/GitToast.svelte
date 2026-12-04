@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../../lib/browser/overlay.svelte'
   import Icon from '../Icon.svelte'
   import { tooltip } from '../../lib/tooltip'
   import { git, REMOTE_LABEL } from '../../lib/stores/git.svelte'
@@ -22,7 +23,7 @@
 </script>
 
 {#if show}
-  <div class="toast" role="status" aria-live="polite">
+  <div use:overlay class="toast" role="status" aria-live="polite">
     {#if remote}
       <span class="msg">{REMOTE_LABEL[remote.op as keyof typeof REMOTE_LABEL]}{remote.line ? ` · ${remote.line}` : '…'}</span>
       <button class="link" use:tooltip={'Interrompe l’operazione'} onclick={() => void git.cancel()}>Annulla</button>

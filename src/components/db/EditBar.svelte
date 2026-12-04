@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../../lib/browser/overlay.svelte'
   import { tooltip } from '../../lib/tooltip'
   import { errorText } from '../../lib/errors'
   import * as ipc from '../../lib/ipc'
@@ -67,7 +68,7 @@
 
 {#if preview}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="scrim" data-no-tooltip="sfondo: clic per chiudere" onclick={() => (preview = null)}>
+  <div use:overlay class="scrim" data-no-tooltip="sfondo: clic per chiudere" onclick={() => (preview = null)}>
     <div class="modal" role="dialog" aria-modal="true" aria-label="Anteprima delle istruzioni" tabindex="-1" data-no-tooltip="finestra di dialogo" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === 'Escape' && (preview = null)}>
       <h3>Anteprima delle istruzioni</h3>
       <ul class="sql">

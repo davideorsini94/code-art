@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { overlay } from '../lib/browser/overlay.svelte'
   import { tooltip } from '../lib/tooltip'
   import { projectStore } from '../lib/stores/project.svelte'
 
@@ -7,7 +8,7 @@
 </script>
 
 {#if projectStore.missing.length > 0}
-  <div class="cover" role="alertdialog" aria-label="Cartella non trovata">
+  <div use:overlay class="cover" role="alertdialog" aria-label="Cartella non trovata">
     <div class="box glass">
       <h2>Cartella non trovata</h2>
       {#each projectStore.missing as folder (folder)}
