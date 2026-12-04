@@ -129,6 +129,25 @@ describe('Composer', () => {
     expect((screen.getByLabelText('Modello') as HTMLSelectElement).value).toBe('claude-opus-4')
   })
 
+  it('⌘↵ with the command menu open sends the command picked, never the half-typed one', async () => {
+    render(Composer, { conv: base })
+    conversations.setInit('s1', ['context', 'compact', 'commit'], 'claude-opus-4')
+    const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement
+    await fireEvent.input(ta, { target: { value: '/cont', selectionStart: 5 } })
+    expect(screen.getByRole('option', { name: '/context' })).toBeTruthy()
+    await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
+    await waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', '/context', []))
+  })
+
+  it('a command typed in full is sent as it is', async () => {
+    render(Composer, { conv: base })
+    conversations.setInit('s1', ['context', 'compact'], 'claude-opus-4')
+    const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement
+    await fireEvent.input(ta, { target: { value: '/compact', selectionStart: 8 } })
+    await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
+    await waitFor(() => expect(ipc.convSend).toHaveBeenCalledWith('s1', '/compact', []))
+  })
+
   it('while working the placeholder says that the message goes in the queue', () => {
     const { rerender } = render(Composer, { conv: { ...base, sessionId: 'sw', status: 'idle' } })
     const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement

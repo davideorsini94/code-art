@@ -302,6 +302,38 @@ describe('queued messages', () => {
     expect(s.items[0]).not.toHaveProperty('awaiting')
   })
 
+  it('an echo that arrives before its message is added is kept and matched when the message arrives', () => {
+    // la CLI conferma il messaggio in coda prima che `convSend` torni e il compositore lo aggiunga alla chat
+    let s = reduce(initialState([]), { kind: 'userEcho', text: 'in coda' })
+    s = appendUser(s, 'local:1', 'in coda', [], true)
+    expect(queuedMessages(s.items)).toEqual([])
+    expect(s.items[0]).not.toHaveProperty('awaiting')
+    // l'eco vale una volta sola: un altro messaggio uguale aspetta la sua
+    s = appendUser(s, 'local:2', 'in coda', [], true)
+    expect(queuedMessages(s.items).map((i) => i.id)).toEqual(['local:2'])
+  })
+
+  it('a queued slash command leaves the queue when the turn ends: the CLI runs it then, and never echoes it', () => {
+    let s = appendUser(initialState([]), 'local:1', '/context', [], true)
+    s = appendUser(s, 'local:2', 'ciao', [], true)
+    // il testo entra fra un passo e l'altro, il comando aspetta la fine del turno
+    s = reduce(s, { kind: 'userEcho', text: 'ciao' })
+    expect(queuedMessages(s.items).map((i) => i.id)).toEqual(['local:1'])
+    s = reduce(s, { kind: 'turnEnd', contextUsedPct: null, isError: false })
+    expect(queuedMessages(s.items)).toEqual([])
+    const cmd = s.items.find((i) => i.id === 'local:1')!
+    expect(cmd).not.toHaveProperty('awaiting')
+    expect(s.items.at(-1)?.id).toBe('local:1')
+  })
+
+  it('an echo without a matching text never goes to a slash command (they are never echoed)', () => {
+    let s = appendUser(initialState([]), 'local:1', '/context', [], true)
+    s = appendUser(s, 'local:2', 'guarda', ['/Users/dev/img.png'], true)
+    // la CLI rimanda il testo in un'altra forma (es. con il segnaposto dell'immagine): niente testo uguale
+    s = reduce(s, { kind: 'userEcho', text: 'guarda [Image #1]' })
+    expect(queuedMessages(s.items).map((i) => i.id)).toEqual(['local:1'])
+  })
+
   it('reconcile keeps the messages still in the queue after the history', () => {
     const live = appendUser(initialState([]), 'local:9', 'dopo', [], true)
     const r = reconcile(live, [{ kind: 'user', id: 'u1', text: 'prima', images: [] }])

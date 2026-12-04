@@ -565,6 +565,13 @@ Regola generale: i comandi locali producono una riga `user` con contenuto `<loca
 e `isReplay:true`, poi un `result` con `num_turns:0`. Il riassunto della compattazione è un `user` (da non mostrare come prompt umano).
 `/rename X` emette `{"type":"system","subtype":"session_title_changed","title":"X",...}`.
 
+**Comandi `/` inviati mentre Claude lavora** (verificato con la CLI 2.1.335, 2026-12-04, `--replay-user-messages`):
+un messaggio normale in coda entra fra un passo e l'altro, con la sua eco `isReplay`; un comando `/` (es. `/context`)
+invece **non entra mai a metà turno e non ha eco**: la CLI lo esegue dopo il `result` del turno in corso (o subito dopo
+l'interruzione di «Invia ora»: `result/error_during_execution`, poi il comando), con la sua uscita (es. un messaggio
+`assistant`) e un `result` con `num_turns: 0`. Per questo l'app toglie dalla coda i comandi `/` a fine turno
+(`reduce`, `turnEnd`) e non li abbina mai a un'eco.
+
 ---
 
 ## 11. Formato sessione su disco (per il lettore, Task 10–11)

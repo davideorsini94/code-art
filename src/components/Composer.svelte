@@ -247,6 +247,16 @@
 
   function onkeydown(ev: KeyboardEvent) {
     if (ev.isComposing || ev.keyCode === 229) return
+    // ⌘↵ con il menu dei comandi aperto: si invia il comando scelto, mai quello scritto a metà (`/cont` non esiste e
+    // la CLI lo ignorerebbe); un comando scritto per intero resta com'è
+    if (matches.length && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+      ev.preventDefault()
+      const typed = text.slice(1, cursor).toLowerCase()
+      if (!matches.some((m) => m.toLowerCase() === typed)) text = `/${matches[pick]}${text.slice(cursor)}`
+      popupOff = true
+      void send()
+      return
+    }
     if (matches.length) {
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
         ev.preventDefault()
