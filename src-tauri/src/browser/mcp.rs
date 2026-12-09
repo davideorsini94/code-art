@@ -108,7 +108,7 @@ pub fn tool_definitions() -> Value {
             "Register the usage rule the user gave for this conversation, e.g. \"work until 80% of the weekly limit, then resume by yourself\". Code Art warns you 5 points before the threshold (wrap up then), pauses the conversation at the threshold, and when the limit resets tells you to resume only if auto_resume is true. Set auto_resume true only if the user said to resume by yourself. Confirm the rule to the user in your reply.",
             &[
                 ("five_hour_pct", json!({"type": "integer", "minimum": 1, "maximum": 100, "description": "Stop at this % of the 5-hour limit."})),
-                ("weekly_pct", json!({"type": "integer", "minimum": 1, "maximum": 100, "description": "Stop at this % of the weekly limit."})),
+                ("weekly_pct", json!({"type": "integer", "minimum": 1, "maximum": 100, "description": "Stop at this % of the weekly limit for all models (the one in Code Art's usage bar; per-model weekly limits do not count)."})),
                 ("auto_resume", json!({"type": "boolean", "description": "Resume by yourself when the limit resets (only if the user asked)."})),
             ],
             &["auto_resume"],

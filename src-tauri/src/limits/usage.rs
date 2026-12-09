@@ -136,34 +136,40 @@ fn usage_line(rest: &str, label: &str, now: i64, clock: &dyn Clock) -> Option<Wi
     Some(Window { pct, resets_at, label: label.to_string() })
 }
 
-/// Il testo di `/usage` → limiti. Settimanale = la riga `Current week (...)` più alta.
+/// Il testo di `/usage` → limiti. Settimanale = `Current week (all models)` (quello della barra dei limiti); senza
+/// quella riga, la `Current week (...)` più alta.
 pub fn parse_usage(text: &str, now: i64, clock: &dyn Clock) -> Usage {
     let mut five_hour = None;
+    let mut all_models: Option<Window> = None;
     let mut weekly: Option<Window> = None;
     for line in text.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("Current session:") {
             five_hour = five_hour.or_else(|| usage_line(rest, "session", now, clock));
         } else if let Some(rest) = line.strip_prefix("Current week (") {
             let Some((label, rest)) = rest.split_once("):") else { continue };
-            if let Some(w) = usage_line(rest, label, now, clock)
-                && weekly.as_ref().is_none_or(|x| w.pct > x.pct)
-            {
+            let Some(w) = usage_line(rest, label, now, clock) else { continue };
+            if label.eq_ignore_ascii_case("all models") {
+                all_models = all_models.or(Some(w));
+            } else if weekly.as_ref().is_none_or(|x| w.pct > x.pct) {
                 weekly = Some(w);
             }
         }
     }
-    Usage { five_hour, weekly, at: now }
+    Usage { five_hour, weekly: all_models.or(weekly), at: now }
 }
 
-/// Dalle finestre di un `rate_limit_event`: `five_hour` e il più alto dei `seven_day*`.
+/// Dalle finestre di un `rate_limit_event`: `five_hour` e `seven_day` (tutti i modelli); senza, il più alto dei
+/// `seven_day_*`.
 pub fn from_rate_windows(windows: &[RateWindow], now: i64) -> Usage {
     let win = |w: &RateWindow| w.utilization.map(|u| Window { pct: u * 100.0, resets_at: w.resets_at, label: w.name.clone() });
     let five_hour = windows.iter().find(|w| w.name == "five_hour").and_then(win);
-    let weekly = windows
-        .iter()
-        .filter(|w| w.name.starts_with("seven_day"))
-        .filter_map(win)
-        .fold(None::<Window>, |best, w| if best.as_ref().is_none_or(|b| w.pct > b.pct) { Some(w) } else { best });
+    let weekly = windows.iter().find(|w| w.name == "seven_day").and_then(win).or_else(|| {
+        windows
+            .iter()
+            .filter(|w| w.name.starts_with("seven_day"))
+            .filter_map(win)
+            .fold(None::<Window>, |best, w| if best.as_ref().is_none_or(|b| w.pct > b.pct) { Some(w) } else { best })
+    });
     Usage { five_hour, weekly, at: now }
 }
 
@@ -255,6 +261,17 @@ mod tests {
     }
 
     #[test]
+    fn weekly_is_the_all_models_week_even_when_a_model_week_is_higher() {
+        // testo reale del 9 dic: la barra di Code Art mostra il 22%, non il 27% di Fable
+        let text = "Current session: 7% used · resets Dec 9 at 2pm (Europe/Rome)\nCurrent week (all models): 22% used · resets Dec 12 at 3am (Europe/Rome)\nCurrent week (Fable): 27% used · resets Dec 12 at 3am (Europe/Rome)";
+        let week = parse_usage(text, NOW, &Utc).weekly.unwrap();
+        assert_eq!((week.pct, week.label.as_str()), (22.0, "all models"));
+        // senza la riga «all models» (formato cambiato): la più alta che c'è
+        let week = parse_usage("Current week (Fable): 27% used\nCurrent week (Opus): 12% used", NOW, &Utc).weekly.unwrap();
+        assert_eq!((week.pct, week.label.as_str()), (27.0, "Fable"));
+    }
+
+    #[test]
     fn reset_times_without_a_date_or_minutes_are_today_or_tomorrow() {
         let u = parse_usage("Current session: 5% used · resets 8pm (Europe/Rome)", NOW, &Utc);
         assert_eq!(u.five_hour.unwrap().resets_at, Utc.to_epoch(2026, 12, 4, 20, 0));
@@ -287,12 +304,15 @@ mod tests {
     }
 
     #[test]
-    fn rate_events_give_the_session_and_the_highest_weekly_window() {
+    fn rate_events_give_the_session_and_the_all_models_weekly_window() {
         let w = |name: &str, u: Option<f64>| RateWindow { name: name.into(), utilization: u, resets_at: Some(NOW + 100), status: "allowed".into() };
         let u = from_rate_windows(&[w("five_hour", Some(0.27)), w("seven_day", Some(0.40)), w("seven_day_opus", Some(0.91))], NOW);
         assert_eq!(u.five_hour.unwrap().pct, 27.0);
         let week = u.weekly.unwrap();
-        assert_eq!((week.pct.round(), week.label.as_str(), week.resets_at), (91.0, "seven_day_opus", Some(NOW + 100)));
+        assert_eq!((week.pct.round(), week.label.as_str(), week.resets_at), (40.0, "seven_day", Some(NOW + 100)));
+        // solo finestre per modello: la più alta
+        let week = from_rate_windows(&[w("seven_day_opus", Some(0.91)), w("seven_day_sonnet", Some(0.2))], NOW).weekly.unwrap();
+        assert_eq!(week.label, "seven_day_opus");
         assert!(from_rate_windows(&[w("five_hour", None)], NOW).five_hour.is_none());
     }
 
