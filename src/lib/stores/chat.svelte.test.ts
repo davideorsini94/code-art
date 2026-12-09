@@ -28,6 +28,7 @@ vi.mock('../ipc', () => ({
 import { chat } from './chat.svelte'
 import { conversations } from './conversations.svelte'
 import { usage } from './usage.svelte'
+import { models } from './models.svelte'
 
 const conv = (over: Partial<Conversation> = {}): Conversation => ({
   sessionId: 'new', projectId: 'p1', cwd: '/Users/dev/app', title: '', prevTitle: null, titleChangedAt: null, titleLocked: false,
@@ -185,5 +186,22 @@ describe('chat store: Code Art notices', () => {
   it('a notice for a conversation not loaded here is dropped (its history has the message)', () => {
     chat.addNotice('chiusa', '[Code Art] x')
     expect(chat.states.chiusa).toBeUndefined()
+  })
+})
+
+describe('chat store: models offered by the CLI', () => {
+  it('the handshake answer of any conversation brings the full model list (sanitised)', () => {
+    models.set([])
+    const list = [
+      { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: 'Opus 5.5', supportedEffortLevels: ['low'] },
+      { value: 'claude-opus-4-8', resolvedModel: 'claude-opus-4-8', displayName: 'Opus 4.8', description: 'x' },
+      { value: 7, displayName: 'rotto' },
+    ]
+    emit('chiusa', { kind: 'controlResponse', requestId: 'r1', ok: true, payload: { commands: [], models: list } })
+    expect(models.list.map((m) => m.value)).toEqual(['default', 'claude-opus-4-8'])
+    // altre risposte di controllo non toccano l'elenco
+    emit('chiusa', { kind: 'controlResponse', requestId: 'r2', ok: true, payload: {} })
+    expect(models.list).toHaveLength(2)
+    models.set([])
   })
 })
