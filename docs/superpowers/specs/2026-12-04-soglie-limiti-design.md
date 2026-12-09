@@ -61,7 +61,10 @@ percentuale** di quei limiti. Scelte dell'utente:
   più di un minuto; più ogni `rate_limit_event` che arriva. Il testo di `/usage` si legge con un parser tollerante
   (righe `Current session` / `Current week (...)`, percentuale e ora di azzeramento); se il formato non si riconosce,
   restano gli eventi e lo strumento lo dice («dato non disponibile»).
-- **«Settimanale» = il più alto dei limiti settimanali** (tutti i modelli, per modello): è quello che blocca davvero.
+- **«Settimanale» = il limite settimanale di tutti i modelli** (`Current week (all models)`, `seven_day`): quello
+  della barra dei limiti di Code Art. I limiti settimanali per modello non contano per la regola. (Corretto il 9 dic
+  su indicazione dell'utente: prima era «il più alto», e con Fable al 27% contro il 22% di tutti i modelli Claude
+  riportava un valore diverso dalla barra.)
   Avvisi e banner dicono quale («settimana, tutti i modelli»).
 - I limiti sono dell'account: l'ultimo dato vale per tutte le conversazioni.
 - Il server MCP `codeart` (browser interno) esiste già: si aggiungono strumenti lì.

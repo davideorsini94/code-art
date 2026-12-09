@@ -559,7 +559,7 @@ Verificato con la CLI 2.1.335 (2026-12-04), `--no-session-persistence`.
   Ore nel fuso locale; la data può mancare (`8pm`, `8:29pm` = oggi o domani).
 - In Code Art (`src-tauri/src/limits/`): il controllore legge `/usage` ogni 3 minuti mentre lavora una conversazione
   con una regola, e al bisogno per lo strumento `usage_limits` (dato più vecchio di 60 s); ogni `rate_limit_event`
-  aggiorna la stessa lettura. «Settimanale» = il più alto dei `Current week (...)`. I messaggi che Code Art manda a
+  aggiorna la stessa lettura. «Settimanale» = `Current week (all models)` (senza quella riga, il più alto dei `Current week (...)`). I messaggi che Code Art manda a
   Claude (avviso vicino alla soglia, ripresa) iniziano con `[Code Art]`: il lettore della storia li riconosce da lì.
 
 ---
