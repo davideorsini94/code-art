@@ -14,7 +14,8 @@
   import { convInterrupt, convSaveAttachment, convSaveImage, convSend, convSetEffort, convSetModel, convSetPermissionMode } from '../lib/ipc'
   import { errorText } from '../lib/errors'
   import { BUILTIN_COMMANDS, completeSlash, slashMatches } from '../lib/conv/slash'
-  import { displayedModel, modelLabel, modelOptions } from '../lib/conv/model'
+  import { displayedModel, modelLabel, modelOptions, selectedModel } from '../lib/conv/model'
+  import { models } from '../lib/stores/models.svelte'
   import { tooltip } from '../lib/tooltip'
   import { clearDraft, loadDraft, saveDraft } from '../lib/conv/draft'
   import { MAX_FILE_BYTES, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, PATH_DRAG_TYPE, imageExt, mentionFor } from '../lib/conv/paths'
@@ -33,7 +34,13 @@
   const init = $derived(conversations.inits[sessionId])
   const commands = $derived(init?.slashCommands?.length ? init.slashCommands : BUILTIN_COMMANDS)
   const currentModel = $derived(displayedModel({ convModel: conv.model, initModel: init?.model ?? null, lastSetAt: modelSetAt[sessionId] ?? null, initAt: init?.at ?? null }))
-  const models = $derived(modelOptions(currentModel))
+  const modelOpts = $derived(modelOptions(currentModel, models.list))
+  const modelValue = $derived(selectedModel(currentModel, models.list))
+  const modelTip = $derived.by(() => {
+    if (!currentModel) return 'Modello: nessuno'
+    const o = modelOpts.find((x) => x.value === modelValue)
+    return `Modello: ${o?.label ?? modelLabel(currentModel, models.list)}${o?.title ? ` — ${o.title}` : ''}`
+  })
   const modes = $derived(MODES.some(([m]) => m === conv.permissionMode) ? MODES : [...MODES, [conv.permissionMode, conv.permissionMode] as [string, string]])
   const effort = $derived(conv.effort ?? '')
   const effortLabel = $derived(EFFORTS.find(([e]) => e === effort)?.[1] ?? 'predefinito')
@@ -239,7 +246,7 @@
     }
   }
   const setModel = (el: HTMLSelectElement) =>
-    guarded(el, currentModel, async () => {
+    guarded(el, modelValue, async () => {
       await convSetModel(sessionId, el.value)
       modelSetAt = { ...modelSetAt, [sessionId]: Date.now() }
     })
@@ -364,9 +371,9 @@
     </label>
     <label class="chip">
       <span class="sr">Modello</span>
-      <select value={currentModel} use:tooltip={`Modello: ${currentModel ? modelLabel(currentModel) : 'nessuno'}`} onchange={(e) => setModel(e.currentTarget)}>
+      <select value={modelValue} use:tooltip={modelTip} onchange={(e) => setModel(e.currentTarget)}>
         {#if !currentModel}<option value="" disabled>Modello</option>{/if}
-        {#each models as m (m)}<option value={m}>{modelLabel(m)}</option>{/each}
+        {#each modelOpts as m (m.value)}<option value={m.value} title={m.title || undefined}>{m.label}</option>{/each}
       </select>
     </label>
     <label class="chip">

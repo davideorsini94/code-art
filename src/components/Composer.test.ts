@@ -26,6 +26,7 @@ import { chat } from '../lib/stores/chat.svelte'
 import { conversations } from '../lib/stores/conversations.svelte'
 import { projectStore } from '../lib/stores/project.svelte'
 import * as ipc from '../lib/ipc'
+import { models } from '../lib/stores/models.svelte'
 import type { Conversation } from '../lib/types'
 
 const base: Conversation = {
@@ -170,6 +171,23 @@ describe('Composer', () => {
     const sel = screen.getByLabelText('Modello') as HTMLSelectElement
     expect([...sel.options].map((o) => o.value)).toEqual(['fable', 'opus', 'sonnet', 'haiku', 'claude-opus-4'])
     expect(sel.value).toBe('claude-opus-4')
+  })
+
+  it('with the CLI list the picker offers every model, the running one selected by its alias', async () => {
+    models.set([
+      { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: 'Opus 5.5 · Best for everyday, complex tasks' },
+      { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'Best for everyday, complex tasks' },
+      { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'Most capable' },
+      { value: 'claude-opus-4-8', resolvedModel: 'claude-opus-4-8', displayName: 'Opus 4.8', description: 'Best for everyday, complex tasks' },
+    ])
+    conversations.setInit('sm', [], 'claude-fable-5-2')
+    render(Composer, { conv: { ...base, sessionId: 'sm', model: null } })
+    const sel = screen.getByLabelText('Modello') as HTMLSelectElement
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['Predefinito (Opus 5.5)', 'Opus 5.5', 'Fable 5.2', 'Opus 4.8'])
+    expect(sel.value).toBe('fable')
+    await fireEvent.change(sel, { target: { value: 'claude-opus-4-8' } })
+    expect(ipc.convSetModel).toHaveBeenCalledWith('sm', 'claude-opus-4-8')
+    models.set([])
   })
 
   it('choosing Fable sets the model to the fable alias', async () => {

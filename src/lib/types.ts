@@ -298,3 +298,6 @@ export type LimitWindow = { pct: number; resetsAt: number | null; label: string 
 export type LimitsUsage = { fiveHour: LimitWindow | null; weekly: LimitWindow | null; at: number }
 /** Evento `limits:state` e risposta di `limits_state`. */
 export type LimitsState = { sessionId: string; rule: UsageRule | null; usage: LimitsUsage | null }
+
+/** Un modello offerto dalla CLI (risposta di `initialize`, §2.1 di claude-protocol.md): l'elenco di `/model`. */
+export type ModelInfo = { value: string; resolvedModel: string; displayName: string; description: string }

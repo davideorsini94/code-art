@@ -5,6 +5,7 @@ import { errorText } from '../errors'
 import { answerAsk, appendUser, initialState, reconcile, reduceAll, rewindTo, type ChatState } from '../conv/reduce'
 import { conversations } from './conversations.svelte'
 import { usage } from './usage.svelte'
+import { models, sanitizeModels } from './models.svelte'
 import { APP_PREFIX, isAppNotice } from '../conv/limits'
 import type { ClaudeEvent, ConvEventPayload } from '../types'
 
@@ -166,6 +167,11 @@ class ChatStore {
     if (event.kind === 'init') conversations.setInit(sessionId, event.slashCommands, event.model)
     // limiti dell'account: da qualunque conversazione, anche non aperta
     if (event.kind === 'rateLimit') return usage.set(event.windows)
+    // risposta di `initialize`: l'elenco dei modelli dell'account, da qualunque conversazione
+    if (event.kind === 'controlResponse' && event.ok) {
+      const list = sanitizeModels((event.payload as { models?: unknown } | null)?.models)
+      if (list.length) models.set(list)
+    }
     const early = this.buffering.get(sessionId)
     if (early) return void early.push(event)
     if (!this.states[sessionId]) return

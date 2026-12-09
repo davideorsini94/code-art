@@ -138,6 +138,10 @@ Risposta (array accorciati):
 
 Nota: la risposta **non** contiene `session_id`; quello arriva con `system/init`.
 
+In Code Art `models` (verificato con la CLI 2.1.335 il 2026-12-09: 14 voci, gli alias `default`, `opus`, `fable`,
+`sonnet`, `haiku` più le versioni precedenti per id completo, es. `claude-opus-4-8`) è l'elenco del selettore dei modelli
+del compositore, come `/model` in Claude Code (`src/lib/stores/models.svelte.ts`).
+
 ### 2.2 Riga `system/init` (emessa all'inizio di ogni turno)
 
 ```json
