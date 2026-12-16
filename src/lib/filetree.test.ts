@@ -35,6 +35,8 @@ describe('filetree', () => {
     expect(t.map((x) => [x.repo, x.paths])).toEqual([[R, ['src/b.ts', 'src/new.ts', 'old.ts']], [`${R}/lib/`, ['l.ts']]])
     expect(t[0].entries).toHaveLength(2)
     expect(gitTargets(status, [`${R}/a.ts`])).toEqual([])
+    // un repository annidato (voce che finisce con «/») non è un file nuovo da buttare
+    expect(gitTargets({ [R]: repo(R, [st('nested/', { untracked: true, unstaged: null })]) }, [R])).toEqual([])
   })
 
   it('renaming selects the name without its extension', () => {

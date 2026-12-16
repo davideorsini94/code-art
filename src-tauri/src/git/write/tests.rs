@@ -454,3 +454,67 @@ fn revert_refuses_conflicts_and_bad_paths() {
     assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), before);
     assert_eq!(c.asked.load(Ordering::SeqCst), 0);
 }
+
+/// Ciò che sta sul disco al posto di un file del commit, ma non è quel file, non si perde mai.
+#[test]
+fn revert_never_destroys_what_took_the_place_of_a_tracked_file() {
+    let (d, _sd, st, r) = seeded();
+    let w = |n: &str, t: &str| std::fs::write(d.path().join(n), t).unwrap();
+    let text = |n: &str| std::fs::read_to_string(d.path().join(n)).unwrap();
+    std::fs::create_dir(d.path().join("dir")).unwrap();
+    for n in ["b.txt", "foo", ".env", "dir/x"] {
+        w(n, "vecchio\n");
+    }
+    commit_all(d.path(), "altri");
+    let t = FakeTrash { bin: tempfile::tempdir().unwrap(), got: Mutex::new(vec![]) };
+    let c = confirm(true);
+    let refused = |paths: &[&str]| {
+        let e = revert(&st, "p", &r, &s(paths), &c, &t).unwrap_err();
+        assert!(e.contains("non è più quello di Git"), "{e}");
+    };
+    // rinominato in stage, e il vecchio nome riusato per un file nuovo
+    g_str(d.path(), &["mv", "a.txt", "nuovo-nome.txt"]);
+    w("a.txt", "prezioso\n");
+    refused(&["nuovo-nome.txt", "a.txt"]);
+    assert_eq!(text("a.txt"), "prezioso\n");
+    // file sostituito da una cartella
+    std::fs::remove_file(d.path().join("foo")).unwrap();
+    std::fs::create_dir(d.path().join("foo")).unwrap();
+    w("foo/precious", "prezioso\n");
+    refused(&["foo", "foo/precious"]);
+    assert_eq!(text("foo/precious"), "prezioso\n");
+    // tolto da Git e ignorato: il file di oggi non torna a quello vecchio
+    g_str(d.path(), &["rm", "-q", "--cached", ".env"]);
+    w(".gitignore", ".env\n");
+    w(".env", "segreto di oggi\n");
+    refused(&[".env"]);
+    assert_eq!(text(".env"), "segreto di oggi\n");
+    // cartella sostituita da un file
+    std::fs::remove_dir_all(d.path().join("dir")).unwrap();
+    w("dir", "prezioso\n");
+    refused(&["dir/x"]);
+    assert_eq!(text("dir"), "prezioso\n");
+    assert_eq!(c.asked.load(Ordering::SeqCst), 0);
+    assert!(t.got.lock().unwrap().is_empty());
+}
+
+#[test]
+fn revert_restores_a_plain_staged_rename_and_never_trashes_folders() {
+    let (d, _sd, st, r) = seeded();
+    let t = FakeTrash { bin: tempfile::tempdir().unwrap(), got: Mutex::new(vec![]) };
+    g_str(d.path(), &["mv", "a.txt", "b.txt"]);
+    assert!(revert(&st, "p", &r, &s(&["b.txt", "a.txt"]), &confirm(true), &t).unwrap());
+    assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), "uno\n");
+    assert_eq!(g_str(d.path(), &["status", "--porcelain"]), "");
+    // un repository annidato è una sola voce per Git: mai nel Cestino come «1 file»
+    let nested = d.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    g_str(&nested, &["init", "-q"]);
+    std::fs::write(nested.join("lavoro.txt"), "x").unwrap();
+    let c = confirm(true);
+    for p in ["nested/", "nested"] {
+        assert!(revert(&st, "p", &r, &s(&[p]), &c, &t).is_err(), "{p}");
+    }
+    assert!(nested.join("lavoro.txt").exists());
+    assert_eq!(c.asked.load(Ordering::SeqCst), 0);
+}

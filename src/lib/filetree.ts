@@ -36,7 +36,8 @@ export function gitTargets(status: Record<string, GitRepoStatus>, selected: stri
     const base = repo.replace(/\/+$/, '')
     const entries = s.entries.filter((e) => {
       const abs = `${base}/${e.path}`
-      return !e.conflict && selected.some((p) => p === abs || under(abs, p))
+      // una voce che finisce con «/» è un repository annidato: non si butta come se fosse un file
+      return !e.conflict && !e.path.endsWith('/') && selected.some((p) => p === abs || under(abs, p))
     })
     const paths = entries.flatMap((e) => (e.origPath && e.staged === 'R' ? [e.path, e.origPath] : [e.path]))
     if (paths.length) out.push({ repo, paths: [...new Set(paths)], entries })

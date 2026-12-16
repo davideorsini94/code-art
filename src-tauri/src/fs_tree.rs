@@ -521,6 +521,10 @@ pub fn entry_inside(roots: &[PathBuf], path: &Path) -> Result<PathBuf, FsError> 
 pub fn movable_path(store: &Store, label: &str, path: &str) -> Result<PathBuf, FsError> {
     let roots = writable_roots_for_label(store, label)?;
     let resolved = entry_inside(&roots, Path::new(path))?;
+    // anche quando la cartella del progetto è essa stessa un link dentro un'altra
+    if roots.iter().filter_map(|r| entry_inside(&roots, r).ok()).any(|r| r == resolved) {
+        return Err(FsError::new("forbidden", "Cartella del progetto: non si può rinominare né spostare nel Cestino"));
+    }
     refuse_root(&roots, &resolved)?;
     Ok(resolved)
 }

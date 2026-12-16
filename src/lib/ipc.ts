@@ -34,6 +34,8 @@ export const fsClipboardState = () => invoke<FsClipState>('fs_clipboard_state')
 /** Incolla in `dir` i file degli appunti (letti dal core, anche dal Finder); mai sovrascrive. */
 export const fsPaste = (dir: string) => invoke<FsPlaceResult>('fs_paste', { dir })
 export const fsDuplicate = (paths: string[]) => invoke<FsPlaceResult>('fs_duplicate', { paths })
+/** ⌘C, ⌘X e ⌘V a questa pagina (come `menu:key`) invece che al menu «Modifica», finché non si rilasciano. */
+export const editKeysClaim = (on: boolean) => invoke<void>('edit_keys_claim', { on })
 export const fsReveal = (path: string) => invoke<void>('fs_reveal', { path })
 export const fsRead = (path: string) => invoke<FileContent>('fs_read', { path })
 /** Byte grezzi di un file del progetto (anteprime; ≤ 50 MB). Il core risponde con un corpo binario. */

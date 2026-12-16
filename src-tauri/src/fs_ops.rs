@@ -83,6 +83,41 @@ fn fill(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::copy(from, to).map(drop)
 }
 
+/// Toglie una copia rimasta a metà, creata da qui; le cartelle in sola lettura copiate tornano scrivibili per svuotarle.
+fn discard_partial(to: &Path) {
+    fn unlock(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                unlock(&e.path());
+            }
+        }
+    }
+    if std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir()) {
+        unlock(to);
+        let _ = std::fs::remove_dir_all(to);
+    } else {
+        let _ = std::fs::remove_file(to);
+    }
+}
+
+/// Rinomina solo se `to` non esiste (deciso dal sistema, non da un controllo prima): altrimenti `AlreadyExists`.
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
+    let (a, b) = (c(from)?, c(to)?);
+    if unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    // dischi che non hanno la rinomina esclusiva (es. alcuni di rete)
+    if e.raw_os_error() == Some(libc::ENOTSUP) || e.raw_os_error() == Some(libc::EINVAL) {
+        return if taken(to) { Err(ErrorKind::AlreadyExists.into()) } else { std::fs::rename(from, to) };
+    }
+    Err(e)
+}
+
 /// Copia `from` (file, cartella o link) dentro `dir`, con un nome libero. Se fallisce a metà toglie la copia parziale.
 pub fn copy_into(from: &Path, dir: &Path) -> Res<PathBuf> {
     let name = from.file_name().ok_or_else(|| err("percorso non valido"))?;
@@ -104,7 +139,7 @@ pub fn copy_into(from: &Path, dir: &Path) -> Res<PathBuf> {
             Ok(()) => {}
         }
         if let Err(e) = fill(from, &to) {
-            let _ = if meta.is_dir() { std::fs::remove_dir_all(&to) } else { std::fs::remove_file(&to) };
+            discard_partial(&to);
             return Err(e.into());
         }
         return Ok(to);
@@ -121,16 +156,19 @@ pub fn move_into(from: &Path, dir: &Path, trash: &dyn Fn(&Path) -> Res<()>) -> R
         return Ok(from.to_path_buf());
     }
     check_target(from, dir, is_dir)?;
-    let to = candidates(dir, name, is_dir).next().ok_or_else(|| err("nessun nome libero"))?;
-    match std::fs::rename(from, &to) {
-        Ok(()) => Ok(to),
-        Err(e) if e.kind() == ErrorKind::CrossesDevices => {
-            let to = copy_into(from, dir)?;
-            trash(from)?;
-            Ok(to)
+    for to in candidates(dir, name, is_dir) {
+        match rename_new(from, &to) {
+            Ok(()) => return Ok(to),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+                let to = copy_into(from, dir)?;
+                trash(from)?;
+                return Ok(to);
+            }
+            Err(e) => return Err(e.into()),
         }
-        Err(e) => Err(e.into()),
     }
+    Err(err("nessun nome libero"))
 }
 
 // ---------- appunti ----------
@@ -229,7 +267,10 @@ pub fn paste(store: &Store, label: &str, cb: &dyn FileClipboard, cut: &Cut, dir:
             }
         }
         if left.is_empty() {
-            cb.clear();
+            // se intanto l'utente ha copiato altro, quello resta
+            if cb.change_count() == c.count {
+                cb.clear();
+            }
         } else {
             *state = Some(CutFiles { paths: left, ..c });
         }

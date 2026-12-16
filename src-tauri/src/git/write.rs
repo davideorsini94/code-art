@@ -245,13 +245,17 @@ pub fn revert(store: &Store, project_id: &str, repo: &str, paths: &[String], con
     if let Some(p) = new.iter().find(|p| !indexed.contains(*p) && !untracked.contains(*p)) {
         return Err(format!("nessuna modifica da annullare: {p}"));
     }
+    let base = dir.canonicalize().map_err(|e| e.to_string())?;
+    check_on_disk(&base, &keep, &new, &indexed)?;
     if !confirm.confirm("Annullare le modifiche?", &revert_message(paths.len(), new.len()), "Annulla modifiche") {
         return Ok(false);
     }
+    // la conferma può restare aperta a lungo: si ricontrolla
+    let indexed = ls_files(&dir, &[], paths)?;
+    check_on_disk(&base, &keep, &new, &indexed)?;
     if !keep.is_empty() {
         git_write_ok(&dir, Write::Paths, &["restore", "--source=HEAD", "--staged", "--worktree", FROM_STDIN[0], FROM_STDIN[1]], Some(pathspec(&keep)))?;
     }
-    let base = dir.canonicalize().map_err(|e| e.to_string())?;
     for (done, p) in new.iter().enumerate() {
         let file = base.join(p);
         if std::fs::symlink_metadata(&file).is_ok() {
@@ -262,6 +266,29 @@ pub fn revert(store: &Store, project_id: &str, repo: &str, paths: &[String], con
         }
     }
     Ok(true)
+}
+
+/// `git restore` toglie senza Cestino qualunque cosa occupi il posto di un file del commit: si rifiuta se lì non c'è
+/// proprio quel file (non più seguito da Git e magari ignorato, nome riusato, cartella al suo posto, o una cartella
+/// del percorso diventata un file o un link). E di nuovo nel Cestino va solo un file, mai una cartella intera (un
+/// repository annidato è una sola voce per Git).
+fn check_on_disk(base: &Path, keep: &[String], new: &[String], indexed: &HashSet<String>) -> Result<()> {
+    let gone = |p: &str| Err(format!("«{p}» sul disco non è più quello di Git: annullare lo perderebbe. Spostalo o rinominalo, poi riprova"));
+    for p in keep.iter().chain(new) {
+        let mut dir = base.to_path_buf();
+        let parts: Vec<_> = Path::new(p).components().collect();
+        for c in &parts[..parts.len() - 1] {
+            dir.push(c);
+            if std::fs::symlink_metadata(&dir).is_ok_and(|m| !m.is_dir()) {
+                return gone(p);
+            }
+        }
+        let Ok(meta) = std::fs::symlink_metadata(base.join(p.trim_end_matches('/'))) else { continue };
+        if meta.is_dir() || (keep.contains(p) && !indexed.contains(p)) {
+            return gone(p);
+        }
+    }
+    Ok(())
 }
 
 /// Quali `paths` sono file dell'ultimo commit (a blocchi, come `ls_files`).

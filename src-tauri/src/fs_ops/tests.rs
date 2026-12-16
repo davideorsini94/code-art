@@ -222,3 +222,75 @@ fn the_real_pasteboard_round_trips_files() {
     assert_eq!(mac::files(&pb), files);
     pb.clearContents();
 }
+
+#[test]
+fn a_failed_copy_with_read_only_folders_is_cleaned_up() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env(true);
+    let d = e.proj.join("src");
+    let locked = d.join("chiusa");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::write(locked.join("x"), "x").unwrap();
+    std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o555)).unwrap();
+    let to = e.base.join("parziale");
+    std::fs::create_dir(&to).unwrap();
+    fill(&d, &to).unwrap();
+    discard_partial(&to);
+    assert!(!to.exists());
+    std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_rename_never_replaces_a_file_born_in_the_meantime() {
+    let e = env(true);
+    let (a, b) = (e.proj.join("a.ts"), e.proj.join("src/b.ts"));
+    assert_eq!(rename_new(&a, &b).unwrap_err().kind(), ErrorKind::AlreadyExists);
+    assert_eq!((read(a), read(b)), ("a".into(), "b".into()));
+}
+
+#[test]
+fn a_project_folder_that_is_a_link_is_still_a_project_folder() {
+    let e = env(true);
+    let real = e.base.join("vera");
+    std::fs::create_dir(&real).unwrap();
+    let link = e.proj.join("altra");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    e.store.upsert_project(&Project { id: "p1".into(), name: "app".into(), folders: vec![s(&e.proj), s(&link)] }).unwrap();
+    trust::mark_trusted(&e.store, &s(&link)).unwrap();
+    assert_eq!(movable_path(&e.store, LABEL, &s(&link)).unwrap_err().code, "forbidden");
+}
+
+/// Appunti che cambiano mentre si incolla (l'utente copia altro durante uno spostamento lungo).
+struct Busy(Fake, Mutex<bool>);
+impl FileClipboard for Busy {
+    fn write(&self, p: &[PathBuf]) -> Result<i64, String> {
+        self.0.write(p)
+    }
+    fn change_count(&self) -> i64 {
+        let n = self.0.change_count();
+        if std::mem::take(&mut *self.1.lock().unwrap()) {
+            self.0.write(&[PathBuf::from("/altro")]).unwrap();
+        }
+        n
+    }
+    fn has_files(&self) -> bool {
+        self.0.has_files()
+    }
+    fn files(&self) -> Vec<PathBuf> {
+        self.0.files()
+    }
+    fn clear(&self) {
+        self.0.clear()
+    }
+}
+
+#[test]
+fn what_was_copied_during_a_move_stays_in_the_clipboard() {
+    let e = env(true);
+    let cb = Busy(Fake::default(), Mutex::new(false));
+    clipboard_write(&e.store, LABEL, &cb, &e.cut, vec![s(&e.proj.join("a.ts"))], true).unwrap();
+    *cb.1.lock().unwrap() = true;
+    let r = paste(&e.store, LABEL, &cb, &e.cut, &s(&e.proj.join("src")), &no_trash).unwrap();
+    assert!(r.items[0].moved);
+    assert_eq!(cb.files(), vec![PathBuf::from("/altro")]);
+}

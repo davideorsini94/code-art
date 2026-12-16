@@ -11,7 +11,7 @@
   import { ssh } from '../lib/stores/ssh.svelte'
   import { git } from '../lib/stores/git.svelte'
   import { gitTargets, nameOf, parentOf, rangeBetween, stemLength, topmost, visibleRows } from '../lib/filetree'
-  import { asFsError, fsClipboardState, fsClipboardWrite, fsCreate, fsDuplicate, fsList, fsPaste, fsRename, fsReveal, fsTrash } from '../lib/ipc'
+  import { asFsError, editKeysClaim, fsClipboardState, fsClipboardWrite, fsCreate, fsDuplicate, fsList, fsPaste, fsRename, fsReveal, fsTrash } from '../lib/ipc'
   import FileIcon from './FileIcon.svelte'
   import { iconFor } from '../lib/fileicons'
   import type { DirEntry, FsChanged, FsClipState, FsPlaceResult } from '../lib/types'
@@ -87,19 +87,42 @@
 
   onMount(() => {
     const close = () => (menu = null)
-    const focus = () => void refreshClip()
+    const focus = () => {
+      void refreshClip()
+      claim(document.activeElement)
+    }
+    const blur = () => claim(null)
+    claim(null)
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && (menu = null)
     window.addEventListener('click', close)
     window.addEventListener('keydown', esc)
     window.addEventListener('blur', close)
     window.addEventListener('focus', focus)
+    window.addEventListener('blur', blur)
     return () => {
       window.removeEventListener('click', close)
       window.removeEventListener('keydown', esc)
       window.removeEventListener('blur', close)
       window.removeEventListener('focus', focus)
+      window.removeEventListener('blur', blur)
+      claim(null)
     }
   })
+
+  // ⌘C, ⌘X e ⌘V li prende il menu «Modifica» prima della pagina: con il fuoco su una riga si chiedono al core
+  let claimed: boolean | null = null
+  function claim(focused: EventTarget | null) {
+    const on = focused instanceof HTMLElement && !!tree?.contains(focused) && !(focused instanceof HTMLInputElement)
+    if (on === claimed) return
+    claimed = on
+    void (async () => {
+      try {
+        await editKeysClaim(on)
+      } catch {
+        /* restano le voci del menu */
+      }
+    })()
+  }
 
   /** Il menu resta dentro la finestra, qualunque sia la sua altezza. */
   function fit(node: HTMLElement) {
@@ -206,11 +229,20 @@
 
   async function trashAll() {
     const paths = movable()
+    if (!paths.length) return
+    const gone = (p: string) => paths.some((d) => p === d || p.startsWith(d + '/'))
+    // poi il fuoco va alla riga seguente rimasta (o a quella prima): la tastiera continua da lì
+    const at = order.indexOf(paths[paths.length - 1])
+    const next = order.slice(at).find((p) => !gone(p)) ?? order.slice(0, at).reverse().find((p) => !gone(p))
+    let done = true
     for (const p of paths) {
-      if (!(await run(() => fsTrash(p)))) break
+      if (!(done = await run(() => fsTrash(p)))) break
       editor.closeUnder(p)
     }
-    for (const d of new Set(paths.map(parentOf))) void load(d)
+    await Promise.all([...new Set(paths.map(parentOf))].map(load))
+    if (!done || !next) return
+    select([next])
+    await focusRow(next)
   }
 
   async function copyPaths(relative: boolean) {
@@ -476,7 +508,16 @@
   {/if}
 {/snippet}
 
-<div class="tree" role="tree" tabindex="-1" aria-multiselectable="true" bind:this={tree} {onkeydown} onfocusin={() => clip.cut.length && void refreshClip()}>
+<div class="tree" role="tree" tabindex="-1" aria-multiselectable="true" bind:this={tree} {onkeydown} 
+  onfocusin={(ev) => {
+    claim(ev.target)
+    // i comandi agiscono sulla riga con il fuoco, comunque l'abbia avuto
+    const path = ev.target instanceof HTMLElement ? ev.target.dataset.path : undefined
+    if (path) cursor = path
+    if (clip.cut.length) void refreshClip()
+  }}
+  onfocusout={(ev) => claim(ev.relatedTarget)}
+>
   {#each folders as f (f)}
     {@const root: DirEntry = { name: nameOf(f), path: f, isDir: true, ignored: false }}
     {@render node(root, 0)}
@@ -497,7 +538,7 @@
     }}>{label}{#if shortcut}<span class="key" aria-hidden="true">{shortcut}</span>{/if}</button>
 {/snippet}
 
-{#if menu}
+{#key menu}{#if menu}
   {@const e = menu.entry}
   {@const one = selected.length < 2}
   {@const anyRoot = selected.some(isRootPath)}
@@ -533,7 +574,7 @@
     {@render entry('Mostra nel Finder', '', 'Apri il Finder con questo elemento selezionato', false, () => void run(() => fsReveal(e.path)))}
     {@render entry('Apri terminale qui', '', readOnly ? 'Cartella non fidata: terminale disattivato' : 'Apri un terminale in questa cartella', readOnly, () => openTerminal(e))}
   </div>
-{/if}
+{/if}{/key}
 
 <style>
   .tree { height: 100%; overflow: auto; font-size: 12.5px; user-select: none; outline: none; }

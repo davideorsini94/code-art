@@ -15,6 +15,7 @@ vi.mock('../lib/ipc', () => ({
   fsClipboardWrite: vi.fn(async () => {}),
   fsClipboardState: vi.fn(async () => ({ files: false, cut: [] as string[] })),
   fsReveal: vi.fn(async () => {}),
+  editKeysClaim: vi.fn(async () => {}),
   asFsError: (e: unknown) => ({ code: 'io', message: String(e) }),
 }))
 const project = vi.hoisted(() => ({ project: { id: 'p1', name: 'app', folders: ['/Users/dev/app'] }, untrusted: [] as string[] }))
@@ -27,7 +28,11 @@ const git = vi.hoisted(() => ({ status: {} as Record<string, unknown>, busy: nul
 vi.mock('../lib/stores/git.svelte', () => ({ git }))
 const writeText = vi.fn(async (_: string) => {})
 
+vi.mock('../lib/stores/browser.svelte', () => ({ browser: {} }))
+vi.mock('../lib/palette/state.svelte', () => ({ palette: {} }))
+
 import * as ipc from '../lib/ipc'
+import { runMenuKey } from '../lib/menukeys'
 import FileTree from './FileTree.svelte'
 
 const e = (path: string, isDir = false) => ({ name: path.split('/').pop()!, path: `${R}/${path}`, isDir, ignored: false })
@@ -252,5 +257,37 @@ describe('FileTree: trascinamento', () => {
     await fireEvent(row('src'), drop)
     await waitFor(() => expect(vi.mocked(ipc.fsRename).mock.calls).toEqual([[`${R}/a.ts`, `${R}/src/a.ts`], [`${R}/b.ts`, `${R}/src/b.ts`]]))
     expect(editor.repath).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('FileTree: tasti del menu «Modifica»', () => {
+  it('li chiede al core solo con il fuoco sulle righe, e li riceve come tasti', async () => {
+    await show()
+    const claim = vi.mocked(ipc.editKeysClaim)
+    row('a.ts').focus()
+    expect(claim).toHaveBeenLastCalledWith(true)
+    await key('F2')
+    expect(claim).toHaveBeenLastCalledWith(false)
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(document.activeElement).toBe(row('a.ts')))
+    expect(claim).toHaveBeenLastCalledWith(true)
+    runMenuKey('edit-copy')
+    await waitFor(() => expect(ipc.fsClipboardWrite).toHaveBeenCalledWith([`${R}/a.ts`], false))
+    await fireEvent.blur(window)
+    expect(claim).toHaveBeenLastCalledWith(false)
+    await fireEvent.focus(window)
+    expect(claim).toHaveBeenLastCalledWith(true)
+    row('a.ts').blur()
+    expect(claim).toHaveBeenLastCalledWith(false)
+  })
+
+  it('dopo ⌘⌫ il fuoco passa alla riga seguente', async () => {
+    await show()
+    await fireEvent.click(row('a.ts'))
+    row('a.ts').focus()
+    vi.mocked(ipc.fsTrash).mockImplementationOnce(async () => void (disk.files[R] = disk.files[R].filter((f) => f.name !== 'a.ts')))
+    await key('Backspace', { metaKey: true })
+    await waitFor(() => expect(document.activeElement).toBe(row('b.ts')))
+    expect(selected()).toEqual(['b.ts'])
   })
 })

@@ -277,6 +277,19 @@ describe('remote tabs', () => {
     expect(editor.tabs).toHaveLength(1)
   })
 
+  it('closeUnder tiene le schede con modifiche non salvate: salvando si ricrea il file', async () => {
+    fsRead.mockResolvedValueOnce({ text: 'x', mtimeMs: 5 }).mockResolvedValueOnce({ text: 'y', mtimeMs: 5 })
+    await editor.open('/home/dev/app/perso.ts')
+    await editor.open('/home/dev/app/pulito.ts')
+    const t = editor.tabs.find((x) => x.path.endsWith('perso.ts'))!
+    t.dirty = true
+    editor.closeUnder('/home/dev/app')
+    expect(editor.tabs.map((x) => x.name)).toEqual(['perso.ts'])
+    expect(editor.tabs[0]).toMatchObject({ dirty: true, mtimeMs: null })
+    expect(editor.tabs[0].notice).toMatch(/salvando lo ricrei/)
+    editor.close(editor.tabs[0].key)
+  })
+
   it('two saves in a row do not overlap: the second uses the new version (no false conflict)', async () => {
     const t = await dirtyRemote()
     let release!: () => void
