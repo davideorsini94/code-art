@@ -8,6 +8,7 @@ vi.mock('../lib/ipc', () => ({
   fsCreate: vi.fn(),
   fsRename: vi.fn(),
   fsTrash: vi.fn(),
+  fsClipboardState: vi.fn(async () => ({ files: false, cut: [] })),
   asFsError: (e: unknown) => ({ code: 'io', message: String(e) }),
   sshDownload: vi.fn(async () => 't1'),
 }))
@@ -16,6 +17,8 @@ vi.mock('../lib/stores/project.svelte', () => ({ projectStore: project }))
 const terminalsMock = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock('../lib/stores/terminals.svelte', () => ({ terminals: terminalsMock }))
 vi.mock('../lib/stores/editor.svelte', () => ({ editor: { active: null, open: vi.fn(), repath: vi.fn(), closeUnder: vi.fn() } }))
+
+vi.mock('../lib/stores/git.svelte', () => ({ git: { status: {}, ensure: vi.fn(async () => {}), refresh: vi.fn(async () => {}) } }))
 
 import * as ipc from '../lib/ipc'
 import FileTree from './FileTree.svelte'

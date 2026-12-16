@@ -504,10 +504,23 @@ pub fn refuse_root(roots: &[PathBuf], resolved: &Path) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Percorso da rinominare/spostare o mettere nel Cestino: come `mutable_path`, ma mai una cartella del progetto.
+/// Come `ensure_inside`, ma di un link simbolico resta il link: conta solo che la cartella che lo contiene sia nel
+/// progetto. Per le operazioni che agiscono sulla voce dell'albero e non sul suo contenuto.
+pub fn entry_inside(roots: &[PathBuf], path: &Path) -> Result<PathBuf, FsError> {
+    let path: PathBuf = path.components().collect(); // senza `/` finale, che farebbe seguire il link
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink())
+        && let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+    {
+        return Ok(ensure_inside(roots, parent)?.join(name));
+    }
+    ensure_inside(roots, &path)
+}
+
+/// Percorso da rinominare/spostare o mettere nel Cestino: come `mutable_path`, ma mai una cartella del progetto, e un
+/// link simbolico è il link stesso, non la sua destinazione.
 pub fn movable_path(store: &Store, label: &str, path: &str) -> Result<PathBuf, FsError> {
     let roots = writable_roots_for_label(store, label)?;
-    let resolved = ensure_inside(&roots, Path::new(path))?;
+    let resolved = entry_inside(&roots, Path::new(path))?;
     refuse_root(&roots, &resolved)?;
     Ok(resolved)
 }

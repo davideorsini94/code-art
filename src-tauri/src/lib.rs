@@ -3,6 +3,7 @@ mod claude;
 /// Pubblico per i test di integrazione (argomenti dei comandi git).
 pub mod git;
 /// Pubblici per i test di integrazione (`tests/security.rs`): confinamento dei percorsi, store, fiducia.
+pub mod fs_ops;
 pub mod fs_tree;
 mod github;
 mod lifecycle;
@@ -43,6 +44,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(projects::Quitting::default())
         .manage(fs_tree::Watchers::default())
+        .manage(Arc::new(fs_ops::Cut::default()))
         .manage(pty::Ptys::default())
         .manage(search::Searches::default())
         .manage(Arc::new(git::remote::RemoteOps::default()))
@@ -168,6 +170,12 @@ pub fn run() {
             fs_tree::fs_stat,
             fs_tree::fs_write,
             fs_tree::fs_all_files,
+            fs_ops::fs_clipboard_write,
+            fs_ops::fs_clipboard_state,
+            fs_ops::fs_paste,
+            fs_ops::fs_duplicate,
+            fs_ops::fs_reveal,
+            git::write::git_revert,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

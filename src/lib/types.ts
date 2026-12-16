@@ -1,6 +1,10 @@
 import type { RateWindow } from './conv/usage'
 export type Project = { id: string; name: string; folders: string[] } // folders[0] = principale
 export type DirEntry = { name: string; path: string; isDir: boolean; ignored: boolean }
+/** Appunti di sistema visti dall'albero: ci sono file? quali sono stati tagliati da questa finestra? */
+export type FsClipState = { files: boolean; cut: string[] }
+/** Esito di incolla, duplica e spostamento: ciò che è riuscito, e il primo errore. */
+export type FsPlaceResult = { items: { from: string; to: string; moved: boolean }[]; error: string | null }
 export type FileContent = { text: string; mtimeMs: number }
 export type ConvStatus = 'working' | 'waiting' | 'idle'
 export type Conversation = {

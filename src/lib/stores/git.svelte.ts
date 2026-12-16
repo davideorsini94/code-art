@@ -155,6 +155,11 @@ export class GitStore {
     return this.local(repo, 'discard', () => ipc.gitDiscard(repo, paths))
   }
 
+  /** Riporta i file all'ultimo commit, stage compreso (conferma nativa del core). */
+  revert(repo: string, paths: string[]) {
+    return this.local(repo, 'revert', () => ipc.gitRevert(repo, paths))
+  }
+
   /** `true` se il commit è stato creato. */
   async commit(repo: string, message: string, amend: boolean): Promise<boolean> {
     const hash = await this.local(repo, 'commit', () => ipc.gitCommit(repo, message, amend))

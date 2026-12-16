@@ -398,3 +398,59 @@ fn discard_trash_failure_says_what_was_already_discarded() {
     assert!(e.starts_with("1 file scartati") && e.contains("nuovo.txt") && e.contains("disco pieno"), "{e}");
     assert!(d.path().join("nuovo.txt").exists());
 }
+
+#[test]
+fn revert_goes_back_to_the_last_commit_even_when_staged() {
+    let (d, _sd, st, r) = seeded();
+    let w = |n: &str, t: &str| std::fs::write(d.path().join(n), t).unwrap();
+    w("b.txt", "b\n");
+    w("c.txt", "c\n");
+    w(".gitignore", "segreto.txt\n");
+    commit_all(d.path(), "altri");
+    w("a.txt", "in stage\n");
+    g_str(d.path(), &["add", "a.txt"]);
+    w("a.txt", "e poi ancora\n");
+    g_str(d.path(), &["rm", "-q", "b.txt"]);
+    std::fs::remove_file(d.path().join("c.txt")).unwrap();
+    w("in-stage.txt", "nuovo in stage\n");
+    g_str(d.path(), &["add", "in-stage.txt"]);
+    w("nuovo.txt", "mai visto\n");
+    w("segreto.txt", "ignorato\n");
+    let all = s(&["a.txt", "b.txt", "c.txt", "in-stage.txt", "nuovo.txt"]);
+    let t = FakeTrash { bin: tempfile::tempdir().unwrap(), got: Mutex::new(vec![]) };
+    let no = confirm(false);
+    assert!(!revert(&st, "p", &r, &all, &no, &t).unwrap());
+    assert_eq!(*no.last.lock().unwrap(), "Riportare 5 file all'ultimo commit? Le modifiche non si possono recuperare. 2 file nuovi vanno nel Cestino.");
+    assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), "e poi ancora\n");
+    // un file ignorato non si butta mai
+    assert!(revert(&st, "p", &r, &s(&["segreto.txt"]), &confirm(true), &t).unwrap_err().contains("segreto.txt"));
+    assert!(revert(&st, "p", &r, &all, &confirm(true), &t).unwrap());
+    for (n, text) in [("a.txt", "uno\n"), ("b.txt", "b\n"), ("c.txt", "c\n")] {
+        assert_eq!(std::fs::read_to_string(d.path().join(n)).unwrap(), text);
+    }
+    assert_eq!(g_str(d.path(), &["status", "--porcelain"]), "");
+    assert_eq!(t.got.lock().unwrap().len(), 2);
+    assert!(d.path().join("segreto.txt").exists());
+}
+
+#[test]
+fn revert_refuses_conflicts_and_bad_paths() {
+    let (d, _sd, st, r) = seeded();
+    let t = FakeTrash { bin: tempfile::tempdir().unwrap(), got: Mutex::new(vec![]) };
+    let c = confirm(true);
+    for p in ["../x.txt", "", "./a.txt", "-a.txt"] {
+        assert!(revert(&st, "p", &r, &s(&[p]), &c, &t).is_err(), "{p}");
+    }
+    let main = g_str(d.path(), &["symbolic-ref", "--short", "HEAD"]).trim().to_string();
+    g_str(d.path(), &["switch", "-q", "-c", "altro"]);
+    std::fs::write(d.path().join("a.txt"), "altro\n").unwrap();
+    commit_all(d.path(), "altro");
+    g_str(d.path(), &["switch", "-q", &main]);
+    std::fs::write(d.path().join("a.txt"), "qui\n").unwrap();
+    commit_all(d.path(), "qui");
+    merge(&st, "p", &r, "altro").unwrap();
+    let before = std::fs::read_to_string(d.path().join("a.txt")).unwrap();
+    assert!(revert(&st, "p", &r, &s(&["a.txt"]), &c, &t).unwrap_err().contains("in conflitto"));
+    assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), before);
+    assert_eq!(c.asked.load(Ordering::SeqCst), 0);
+}
