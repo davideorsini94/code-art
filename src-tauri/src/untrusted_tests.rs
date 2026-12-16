@@ -51,6 +51,7 @@ fn every_process_or_write_command_refuses_an_untrusted_project() {
     err(write::stage(&store, "p", r, &paths).unwrap_err());
     err(write::unstage(&store, "p", r, &paths).unwrap_err());
     err(write::discard(&store, "p", r, &paths, &Never, &Never).unwrap_err());
+    err(write::revert(&store, "p", r, &paths, &Never, &Never).unwrap_err());
     err(write::commit(&store, "p", r, "msg", false).unwrap_err());
     err(write::checkout(&store, "p", r, "main").unwrap_err());
     err(write::create_branch(&store, "p", r, "nuovo", None, true).unwrap_err());

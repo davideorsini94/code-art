@@ -321,7 +321,7 @@ fn git_commands_refuse_dash_arguments() {
 /// (verificato da `untrusted_tests::every_process_or_write_command_refuses_an_untrusted_project`, nel crate).
 /// Un comando nuovo con questi prefissi rompe il test finché non lo si aggiunge qui E a quella prova.
 const TRUST_GATED: &[&str] = &[
-    "git_repos", "git_status", "git_diff", "git_branches", "git_log", "git_stage", "git_unstage", "git_discard", "git_commit",
+    "git_repos", "git_status", "git_diff", "git_branches", "git_log", "git_stage", "git_unstage", "git_discard", "git_revert", "git_commit",
     "git_checkout", "git_create_branch", "git_delete_branch", "git_merge", "git_merge_abort", "git_init", "git_remote_op",
     "gh_remote", "gh_repo_create", "gh_pr_list", "gh_pr_checks", "gh_pr_create", "gh_pr_merge", "lsp_start", "lsp_send",
     "search_replace", "ssh_servers", "ssh_server_save", "ssh_server_delete", "ssh_password_set", "ssh_password_clear",

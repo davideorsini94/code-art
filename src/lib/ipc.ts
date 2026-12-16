@@ -23,11 +23,20 @@ export const settingsGet = (key: string) => invoke<string | null>('settings_get'
 export const settingsSet = (key: string, value: string) => invoke<void>('settings_set', { key, value })
 
 // ---- file system ----
-import type { DirEntry, FileContent, FsError } from './types'
+import type { DirEntry, FileContent, FsClipState, FsError, FsPlaceResult } from './types'
 export const fsList = (path: string) => invoke<DirEntry[]>('fs_list', { path })
 export const fsCreate = (path: string, isDir: boolean) => invoke<void>('fs_create', { path, isDir })
 export const fsRename = (from: string, to: string) => invoke<void>('fs_rename', { from, to })
 export const fsTrash = (path: string) => invoke<void>('fs_trash', { path })
+/** Mette le voci negli appunti di sistema; `cut`: «Incolla» le sposta, finché gli appunti non cambiano. */
+export const fsClipboardWrite = (paths: string[], cut: boolean) => invoke<void>('fs_clipboard_write', { paths, cut })
+export const fsClipboardState = () => invoke<FsClipState>('fs_clipboard_state')
+/** Incolla in `dir` i file degli appunti (letti dal core, anche dal Finder); mai sovrascrive. */
+export const fsPaste = (dir: string) => invoke<FsPlaceResult>('fs_paste', { dir })
+export const fsDuplicate = (paths: string[]) => invoke<FsPlaceResult>('fs_duplicate', { paths })
+/** ⌘C, ⌘X e ⌘V a questa pagina (come `menu:key`) invece che al menu «Modifica», finché non si rilasciano. */
+export const editKeysClaim = (on: boolean) => invoke<void>('edit_keys_claim', { on })
+export const fsReveal = (path: string) => invoke<void>('fs_reveal', { path })
 export const fsRead = (path: string) => invoke<FileContent>('fs_read', { path })
 /** Byte grezzi di un file del progetto (anteprime; ≤ 50 MB). Il core risponde con un corpo binario. */
 export const fsReadBytes = async (path: string, maxBytes?: number) =>
@@ -120,6 +129,8 @@ export const gitStage = (repo: string, paths: string[]) => invoke<void>('git_sta
 export const gitUnstage = (repo: string, paths: string[]) => invoke<void>('git_unstage', { repo, paths })
 /** Scarta le modifiche non in stage (i file non tracciati vanno nel Cestino) dopo una conferma NATIVA; `false` = annullato. */
 export const gitDiscard = (repo: string, paths: string[]) => invoke<boolean>('git_discard', { repo, paths })
+/** Riporta i file all'ultimo commit, anche se in stage; i nuovi nel Cestino. `false` = annullato dall'utente. */
+export const gitRevert = (repo: string, paths: string[]) => invoke<boolean>('git_revert', { repo, paths })
 /** Ritorna l'hash breve del nuovo commit. */
 export const gitCommit = (repo: string, message: string, amend: boolean) => invoke<string>('git_commit', { repo, message, amend })
 export const gitCheckout = (repo: string, branch: string) => invoke<void>('git_checkout', { repo, branch })

@@ -184,8 +184,9 @@
   function ondrop(ev: DragEvent) {
     if (!accepts(ev)) return
     ev.preventDefault()
-    const path = ev.dataTransfer?.getData(PATH_DRAG_TYPE)
-    if (path) insertAtCursor(mentionFor(path, projectStore.project?.folders ?? []))
+    // dall'albero: uno o più percorsi, uno per riga
+    const paths = (ev.dataTransfer?.getData(PATH_DRAG_TYPE) ?? '').split('\n').filter(Boolean)
+    if (paths.length) insertAtCursor(paths.map((p) => mentionFor(p, projectStore.project?.folders ?? [])).join(' '))
     for (const f of ev.dataTransfer?.files ?? []) void addFile(f)
   }
 

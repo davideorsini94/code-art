@@ -219,6 +219,89 @@ pub fn discard(store: &Store, project_id: &str, repo: &str, paths: &[String], co
     Ok(true)
 }
 
+/// Testo della conferma di `revert`: `n` file in tutto, di cui `new` mai salvati in un commit.
+pub fn revert_message(n: usize, new: usize) -> String {
+    let mut m = format!("Riportare {n} file all'ultimo commit? Le modifiche non si possono recuperare.");
+    if new > 0 {
+        m += &if new == 1 { " 1 file nuovo va nel Cestino.".to_string() } else { format!(" {new} file nuovi vanno nel Cestino.") };
+    }
+    m
+}
+
+/// Annulla tutte le modifiche, anche in stage: i file nell'ultimo commit tornano com'erano, quelli nuovi escono
+/// dall'indice e vanno nel Cestino. Mai file ignorati o in conflitto. `Ok(false)` = annullato, niente toccato.
+pub fn revert(store: &Store, project_id: &str, repo: &str, paths: &[String], confirm: &dyn Confirm, trasher: &dyn Trasher) -> Result<bool> {
+    let dir = resolve_repo(store, project_id, repo)?;
+    check_paths(&dir, paths)?;
+    let _g = lock_repo(&dir)?;
+    // `ls-files -u`: «modo hash livello<TAB>percorso»
+    if let Some(p) = ls_files(&dir, &["-u"], paths)?.iter().find_map(|l| l.split_once('\t').map(|(_, p)| p)) {
+        return Err(format!("«{p}» è in conflitto: risolvilo o annulla l'unione"));
+    }
+    let in_head = if head_exists(&dir)? { in_head(&dir, paths)? } else { HashSet::new() };
+    let (keep, new): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|p| in_head.contains(p));
+    let indexed = ls_files(&dir, &[], paths)?;
+    let untracked = ls_files(&dir, &["--others", "--exclude-standard"], paths)?;
+    if let Some(p) = new.iter().find(|p| !indexed.contains(*p) && !untracked.contains(*p)) {
+        return Err(format!("nessuna modifica da annullare: {p}"));
+    }
+    let base = dir.canonicalize().map_err(|e| e.to_string())?;
+    check_on_disk(&base, &keep, &new, &indexed)?;
+    if !confirm.confirm("Annullare le modifiche?", &revert_message(paths.len(), new.len()), "Annulla modifiche") {
+        return Ok(false);
+    }
+    // la conferma può restare aperta a lungo: si ricontrolla
+    let indexed = ls_files(&dir, &[], paths)?;
+    check_on_disk(&base, &keep, &new, &indexed)?;
+    if !keep.is_empty() {
+        git_write_ok(&dir, Write::Paths, &["restore", "--source=HEAD", "--staged", "--worktree", FROM_STDIN[0], FROM_STDIN[1]], Some(pathspec(&keep)))?;
+    }
+    for (done, p) in new.iter().enumerate() {
+        let file = base.join(p);
+        if std::fs::symlink_metadata(&file).is_ok() {
+            trasher.trash(&file).map_err(|e| format!("{} file annullati, poi «{p}» non si è potuto spostare nel Cestino: {e}", keep.len() + done))?;
+        }
+        if indexed.contains(p) {
+            git_write_ok(&dir, Write::Paths, &["rm", "--cached", "-q", FROM_STDIN[0], FROM_STDIN[1]], Some(pathspec(std::slice::from_ref(p))))?;
+        }
+    }
+    Ok(true)
+}
+
+/// `git restore` toglie senza Cestino qualunque cosa occupi il posto di un file del commit: si rifiuta se lì non c'è
+/// proprio quel file (non più seguito da Git e magari ignorato, nome riusato, cartella al suo posto, o una cartella
+/// del percorso diventata un file o un link). E di nuovo nel Cestino va solo un file, mai una cartella intera (un
+/// repository annidato è una sola voce per Git).
+fn check_on_disk(base: &Path, keep: &[String], new: &[String], indexed: &HashSet<String>) -> Result<()> {
+    let gone = |p: &str| Err(format!("«{p}» sul disco non è più quello di Git: annullare lo perderebbe. Spostalo o rinominalo, poi riprova"));
+    for p in keep.iter().chain(new) {
+        let mut dir = base.to_path_buf();
+        let parts: Vec<_> = Path::new(p).components().collect();
+        for c in &parts[..parts.len() - 1] {
+            dir.push(c);
+            if std::fs::symlink_metadata(&dir).is_ok_and(|m| !m.is_dir()) {
+                return gone(p);
+            }
+        }
+        let Ok(meta) = std::fs::symlink_metadata(base.join(p.trim_end_matches('/'))) else { continue };
+        if meta.is_dir() || (keep.contains(p) && !indexed.contains(p)) {
+            return gone(p);
+        }
+    }
+    Ok(())
+}
+
+/// Quali `paths` sono file dell'ultimo commit (a blocchi, come `ls_files`).
+fn in_head(dir: &Path, paths: &[String]) -> Result<HashSet<String>> {
+    let mut found = HashSet::new();
+    for chunk in paths.chunks(500) {
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--"];
+        args.extend(chunk.iter().map(String::as_str));
+        found.extend(nul_list(&git_write_ok(dir, Write::Paths, &args, None)?));
+    }
+    Ok(found)
+}
+
 /// Commit con il messaggio da stdin (`-F -`); gli hook del repository girano (progetto fidato). Hash breve.
 pub fn commit(store: &Store, project_id: &str, repo: &str, message: &str, amend: bool) -> Result<String> {
     let (dir, _g) = open_for_write(store, project_id, repo)?;
@@ -370,6 +453,21 @@ pub async fn git_discard(app: AppHandle, window: Webview, repo: String, paths: V
         let _guard = guard;
         let c = NativeConfirm { app: app.clone(), window };
         discard(&app.state::<Store>(), &id, &repo, &paths, &c, &SystemTrasher)
+    })
+    .await
+}
+
+/// «Annulla modifiche» dall'albero dei file. `false` = annullato dall'utente.
+#[tauri::command]
+pub async fn git_revert(app: AppHandle, window: Webview, repo: String, paths: Vec<String>) -> Result<bool> {
+    let id = window_project_id(&window)?;
+    let Some(guard) = app.state::<crate::claude::delete::DeletePrompts>().acquire(window.label()) else {
+        return Err("Un'altra conferma è già aperta".into());
+    };
+    off_main(move || {
+        let _guard = guard;
+        let c = NativeConfirm { app: app.clone(), window };
+        revert(&app.state::<Store>(), &id, &repo, &paths, &c, &SystemTrasher)
     })
     .await
 }

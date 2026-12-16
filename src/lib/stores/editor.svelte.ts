@@ -464,9 +464,17 @@ class EditorStore {
     this.close(key)
   }
 
-  /** Chiude le tab di un file o di tutti i file dentro una cartella (dopo "sposta nel Cestino"). */
+  /** Chiude le tab di un file o di tutti i file dentro una cartella (dopo "sposta nel Cestino"). Quelle con modifiche
+   *  non salvate restano: il loro testo non è nel Cestino, e salvando si ricrea il file. */
   closeUnder(path: string) {
-    for (const t of [...this.tabs]) if (!t.remote && (t.path === path || t.path.startsWith(path + '/'))) this.close(t.key)
+    for (const t of [...this.tabs]) {
+      if (t.remote || (t.path !== path && !t.path.startsWith(path + '/'))) continue
+      if (t.dirty) {
+        t.mtimeMs = null
+        t.prompt = false
+        t.notice = 'Il file non c\'è più: qui restano le tue modifiche, salvando lo ricrei (se la cartella esiste ancora)'
+      } else this.close(t.key)
+    }
   }
 
   /** Dopo rinomina/spostamento sul server: le schede di quei file seguono il nuovo percorso. */

@@ -3,6 +3,8 @@ mod claude;
 /// Pubblico per i test di integrazione (argomenti dei comandi git).
 pub mod git;
 /// Pubblici per i test di integrazione (`tests/security.rs`): confinamento dei percorsi, store, fiducia.
+mod edit_keys;
+pub mod fs_ops;
 pub mod fs_tree;
 mod github;
 mod lifecycle;
@@ -43,6 +45,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(projects::Quitting::default())
         .manage(fs_tree::Watchers::default())
+        .manage(Arc::new(fs_ops::Cut::default()))
+        .manage(Arc::new(edit_keys::EditKeys::default()))
         .manage(pty::Ptys::default())
         .manage(search::Searches::default())
         .manage(Arc::new(git::remote::RemoteOps::default()))
@@ -54,6 +58,7 @@ pub fn run() {
         // niente script dell'opener che intercetta i link: la pagina dell'app li gestisce da sé (links.ts, openExternal)
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .setup(move |app| {
+            edit_keys::install(app.handle(), app.state::<Arc<edit_keys::EditKeys>>().inner().clone());
             let dir = app.path().home_dir()?.join("Library/Application Support/CodeArt");
             let store = store::Store::open(&dir.join("codeart.db"))?;
             let launch = claude::engine::app_launch();
@@ -168,6 +173,13 @@ pub fn run() {
             fs_tree::fs_stat,
             fs_tree::fs_write,
             fs_tree::fs_all_files,
+            fs_ops::fs_clipboard_write,
+            fs_ops::fs_clipboard_state,
+            fs_ops::fs_paste,
+            fs_ops::fs_duplicate,
+            fs_ops::fs_reveal,
+            edit_keys::edit_keys_claim,
+            git::write::git_revert,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,
