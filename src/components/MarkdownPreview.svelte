@@ -110,6 +110,7 @@
   .md :global(h3) { font-size: 1.2em; }
   .md :global(h4), .md :global(h5), .md :global(h6) { font-size: 1em; color: var(--dim); }
   .md :global(p), .md :global(ul), .md :global(ol), .md :global(blockquote), .md :global(pre), .md :global(table) { margin: 0 0 1em; }
+  .md > :global(div) { margin: 0 0 1em; }
   .md :global(ul), .md :global(ol) { padding-left: 1.6em; }
   .md :global(li + li) { margin-top: 0.25em; }
   .md :global(a) { color: var(--accent); text-decoration: none; }
