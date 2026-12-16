@@ -87,3 +87,51 @@ describe('conversation pane rendering (no resolver)', () => {
     expect(out).not.toContain('<img')
   })
 })
+
+describe('renderMarkdown con i colori (anteprima dei file .md)', () => {
+  const html = (src: string) => {
+    const d = document.createElement('div')
+    d.innerHTML = renderMarkdown(src, { colors: true })
+    return d
+  }
+
+  it('span e font colorati mostrano il colore, con il markdown dentro interpretato', () => {
+    const d = html('Testo <span style="color:red">rosso **forte**</span> e <font color="#00ff00">verde</font> fine')
+    const [a, b] = [...d.querySelectorAll('span')]
+    expect(a.getAttribute('style')).toBe('color:red')
+    expect(a.querySelector('strong')?.textContent).toBe('forte')
+    expect(b.getAttribute('style')).toBe('color:#00ff00')
+    expect(d.textContent?.trim()).toBe('Testo rosso forte e verde fine')
+  })
+
+  it('anche sfondo, rgb/hsl e altre proprietà scartate', () => {
+    expect(html('<span style="font-size:90px; COLOR: rgb(1, 2, 3) !important; background: yellow">x</span>').querySelector('span')?.getAttribute('style')).toBe('color:rgb(1, 2, 3);background-color:yellow')
+    expect(html('<span style="color:hsl(120deg 50% 50% / 0.5)">x</span>').querySelector('span')?.getAttribute('style')).toBe('color:hsl(120deg 50% 50% / 0.5)')
+  })
+
+  it('blocchi div e p, anche con markdown separato da righe vuote', () => {
+    const d = html('<div style="color:blue">uno <span style="color:red">due</span></div>\n\n<p style="color:green">\n\n**tre**\n\n</p>')
+    expect(d.querySelector('div')?.getAttribute('style')).toBe('color:blue')
+    expect(d.querySelector('div')?.textContent).toBe('uno due')
+    expect(d.querySelector('div span')?.getAttribute('style')).toBe('color:red')
+    expect(d.querySelector('strong')?.closest('[style="color:green"]')).toBeTruthy()
+  })
+
+  it('niente altro passa: url(), posizionamento, gestori, script, immagini', () => {
+    const d = html([
+      '<span style="color:url(https://x.test/a)">a</span>',
+      '<span style="background:url(//x.test/a);position:fixed;inset:0" onclick="alert(1)" class="menu" id="x">b</span>',
+      '<div style="color:red">c<script>alert(1)</script><img src="blob:codeart-pending/x" onerror="alert(1)"><iframe src="https://x.test"></iframe></div>',
+      '<span style="color:expression(alert(1))">e</span>',
+    ].join('\n\n'))
+    const out = d.innerHTML
+    for (const bad of ['url(', 'position', 'onclick', 'onerror', 'script', 'alert', '<img', 'iframe', 'expression', 'class=', 'id=']) expect(out).not.toContain(bad)
+    expect(d.querySelector('div')?.getAttribute('style')).toBe('color:red')
+  })
+
+  it('il codice resta testo e senza opzione (chat) non cambia niente', () => {
+    expect(html('`<span style="color:red">x</span>`').querySelector('code')?.textContent).toBe('<span style="color:red">x</span>')
+    expect(renderMarkdown('a <span style="color:red">x</span>')).not.toContain('style')
+    expect(html('usa `List` e <String> qui').textContent).toContain('<String>')
+  })
+})

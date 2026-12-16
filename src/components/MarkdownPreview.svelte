@@ -28,6 +28,7 @@
   )
 
   const opts = $derived({
+    colors: true,
     resolveImage: (href: string) => {
       const abs = resolveMarkdownImage(href, path, projectStore.project?.folders ?? [])
       return abs ? (ready.get(abs) ?? PENDING + encodeURIComponent(abs)) : null

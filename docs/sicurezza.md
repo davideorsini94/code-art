@@ -24,7 +24,9 @@ Verifica della tappa 1 (Task 16) e della tappa 2 (Task 11, sezione "Verifica tra
   eseguire qualunque cosa come l'utente (vedi "Rischi residui").
 - **Markdown sanificato**: `renderMarkdown` (`src/lib/safe-markdown.ts`, marked + DOMPurify con whitelist)
   è l'unica sorgente di `{@html}`; l'HTML grezzo è scartato, nella conversazione le immagini non si caricano mai (nell'anteprima di un file solo
-  quelle locali del progetto, come `blob:`, vedi sotto), sopravvivono solo
+  quelle locali del progetto, come `blob:`, vedi sotto). Solo nell'anteprima di un file (`colors`) i contenitori
+  `span`/`font`/`div`/`p`/`center` si riscrivono da zero con il solo colore di testo e sfondo (nome, esadecimale,
+  `rgb()`/`hsl()`; mai `url()`, altre proprietà o attributi), e DOMPurify ricontrolla quella forma. Sopravvivono solo
   link `http(s)` con `rel="noopener noreferrer"`, intercettati (`src/lib/conv/links.ts`) e aperti nel browser
   di sistema. `src/lib/html-sites.test.ts` fallisce se compare un `{@html}` non sanificato o un
   `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`.
