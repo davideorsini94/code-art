@@ -2,6 +2,7 @@
 //! oltre a quelli letti (sola lettura) da `~/.ssh/config`, e le loro password (solo nel Portachiavi); le connessioni
 //! condivise sono in `conn`.
 pub mod askpass;
+pub mod clip;
 pub mod config;
 pub mod conn;
 pub mod fs;
@@ -428,7 +429,7 @@ pub async fn ssh_rename(app: AppHandle, window: Webview, id: String, from: Strin
 /// Elimina sul server dopo una conferma nativa del core (titolo fisso, "Annulla" predefinito): nessuna conferma passa
 /// dalla WebView.
 #[tauri::command]
-pub async fn ssh_delete(app: AppHandle, window: Webview, id: String, path: String) -> Result<(), FsError> {
+pub async fn ssh_delete(app: AppHandle, window: Webview, id: String, paths: Vec<String>) -> Result<(), FsError> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let dialogs = app.clone();
     let win = window.clone();
@@ -444,7 +445,8 @@ pub async fn ssh_delete(app: AppHandle, window: Webview, id: String, path: Strin
                 .blocking_show_with_result();
             matches!(answer, MessageDialogResult::Custom(l) if l == fs::BTN_DELETE)
         };
-        fs::delete(r, &server.name, &fs::resolve(r, &path)?, &confirm)
+        let resolved = paths.iter().map(|p| fs::resolve(r, p)).collect::<Result<Vec<_>, _>>()?;
+        fs::delete_many(r, &server.name, &resolved, &confirm)
     })
     .await
 }

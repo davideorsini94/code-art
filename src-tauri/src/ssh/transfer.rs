@@ -130,8 +130,9 @@ impl Transport for SshTransport {
 /// Percorsi già validati dal chiamante: locali dentro il progetto, remoti assoluti (con `~` risolta).
 #[derive(Debug, Clone)]
 pub enum Request {
-    Upload { sources: Vec<PathBuf>, remote_dir: String },
-    Download { sources: Vec<String>, local_dir: PathBuf },
+/// `fresh` = «Incolla»: un nome già preso a destinazione diventa «nome copia», «nome copia 2»… invece di un conflitto.
+    Upload { sources: Vec<PathBuf>, remote_dir: String, fresh: bool },
+    Download { sources: Vec<String>, local_dir: PathBuf, fresh: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -565,14 +566,31 @@ fn add_local(src: &Path, rel: &str, dst: &str, top: bool, items: &mut Vec<Item>,
     }
 }
 
-fn plan_upload(sources: &[PathBuf], remote_dir: &str) -> Plan {
+/// Primo nome libero per `name` secondo `free` (e non già scelto in questo trasferimento); nessuno = il nome stesso
+/// (il controllo della voce lo segnalerà come conflitto).
+fn fresh_name(name: &str, is_dir: bool, chosen: &mut Vec<String>, free: &dyn Fn(&str) -> bool) -> String {
+    let pick = rfs::candidates(name, is_dir).into_iter().find(|c| !chosen.contains(c) && free(c)).unwrap_or_else(|| name.to_string());
+    chosen.push(pick.clone());
+    pick
+}
+
+/// `fresh` = il trasporto con cui controllare i nomi già presi sul server.
+fn plan_upload(sources: &[PathBuf], remote_dir: &str, fresh: Option<&dyn Transport>) -> Plan {
     let (mut items, mut errors) = (Vec::new(), Vec::new());
+    let mut chosen = Vec::new();
     for s in sources {
         let Some(name) = s.file_name().and_then(|n| n.to_str()) else {
             errors.push(err_entry(&s.to_string_lossy(), "nome non valido"));
             continue;
         };
-        add_local(s, name, &join(remote_dir, name), true, &mut items, &mut errors);
+        let name = match fresh {
+            Some(t) => {
+                let free = |c: &str| t.run(EXISTS_SCRIPT, &[&join(remote_dir, c)], None).is_ok_and(|o| o.status == 0);
+                fresh_name(name, s.is_dir(), &mut chosen, &free)
+            }
+            None => name.to_string(),
+        };
+        add_local(s, &name, &join(remote_dir, &name), true, &mut items, &mut errors);
     }
     (items, errors)
 }
@@ -584,8 +602,10 @@ fn base_name(path: &str) -> Option<&str> {
     if n.is_empty() || n == "." || n == ".." { None } else { Some(n) }
 }
 
-fn plan_download(t: &dyn Transport, sources: &[String], local_dir: &Path) -> Plan {
+fn plan_download(t: &dyn Transport, sources: &[String], local_dir: &Path, fresh: bool) -> Plan {
     let (mut items, mut errors) = (Vec::new(), Vec::new());
+    let mut chosen = Vec::new();
+    let base_dir = local_dir.to_path_buf();
     let local_dir = local_dir.to_string_lossy().into_owned();
     'sources: for s in sources {
         if let Err(e) = validate_path(s) {
@@ -618,6 +638,7 @@ fn plan_download(t: &dyn Transport, sources: &[String], local_dir: &Path) -> Pla
         }
         // cartelle già viste (percorso relativo; "" = la sorgente): ogni voce deve stare in una di queste
         let mut dirs: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut out_name = name.to_string();
         for (n, rec) in out.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()).enumerate() {
             if items.len() >= MAX_ITEMS {
                 errors.push(err_entry(name, "troppe voci: il resto è saltato"));
@@ -644,7 +665,10 @@ fn plan_download(t: &dyn Transport, sources: &[String], local_dir: &Path) -> Pla
                 errors.push(err_entry(name, "percorso inatteso dal server: voce saltata"));
                 continue;
             };
-            let rel = if sub.is_empty() { name.to_string() } else { join(name, sub) };
+            if n == 0 && fresh {
+                out_name = fresh_name(name, kind == "d", &mut chosen, &|c| !exists_local(&base_dir.join(c)));
+            }
+            let rel = if sub.is_empty() { out_name.clone() } else { join(&out_name, sub) };
             let dst = join(&local_dir, &rel);
             let top = sub.is_empty();
             match kind {
@@ -678,8 +702,8 @@ pub fn execute(id: &str, req: &Request, t: &dyn Transport, cancel: &Arc<AtomicBo
     c.p.tick(true); // "sto preparando": totale ancora ignoto
     let upload = matches!(req, Request::Upload { .. });
     let (items, mut errors) = match req {
-        Request::Upload { sources, remote_dir } => plan_upload(sources, remote_dir),
-        Request::Download { sources, local_dir } => plan_download(t, sources, local_dir),
+        Request::Upload { sources, remote_dir, fresh } => plan_upload(sources, remote_dir, fresh.then_some(t)),
+        Request::Download { sources, local_dir, fresh } => plan_download(t, sources, local_dir, *fresh),
     };
     c.p.total = items.iter().map(|i| i.size).sum();
     c.p.tick(true);
@@ -748,6 +772,86 @@ pub fn execute(id: &str, req: &Request, t: &dyn Transport, cancel: &Arc<AtomicBo
     Outcome { state, errors, files_copied: files }
 }
 
+// ---------- spostamenti e passaggio tra due server ----------
+
+pub const MOVED: &str = "Spostamento completato";
+
+/// Esegue `run` trattenendo l'evento finale: se il trasferimento è finito senza errori né annullamenti chiama `after`
+/// (che toglie gli originali di uno spostamento), poi emette l'evento finale con l'esito. Così chi ascolta ricarica le
+/// cartelle quando anche l'originale è già stato tolto.
+/// Un trasferimento da eseguire con l'emettitore di eventi che gli si passa.
+pub type Run<'a> = &'a dyn Fn(&dyn Fn(TransferEvent)) -> Outcome;
+
+pub fn with_after(emit: &dyn Fn(TransferEvent), run: Run, after: &dyn Fn() -> Result<(), String>) -> Outcome {
+    let held = Mutex::new(None);
+    let out = run(&|e: TransferEvent| if e.state == TransferState::Running { emit(e) } else { *crate::lock(&held) = Some(e) });
+    let Some(mut last) = held.into_inner().unwrap_or_else(|e| e.into_inner()) else { return out };
+    if out.state == TransferState::Done && out.errors.is_empty() {
+        last.message = Some(match after() {
+            Ok(()) => MOVED.to_string(),
+            Err(m) => format!("Copiato, ma l'originale non è stato tolto: {}", clean(&m)),
+        });
+    }
+    emit(last);
+    out
+}
+
+/// Da un server a un altro passando dal Mac: scarica in una cartella temporanea privata dentro `scratch`, poi carica
+/// in `remote_dir` con nomi liberi. Un solo evento finale (errori delle due fasi insieme); la cartella temporanea si
+/// toglie sempre.
+#[allow(clippy::too_many_arguments)]
+pub fn relay(id: &str, from: &dyn Transport, to: &dyn Transport, sources: &[String], remote_dir: &str, scratch: &Path, cancel: &Arc<AtomicBool>, emit: &dyn Fn(TransferEvent), gap: Duration) -> Outcome {
+    let fail = |m: String| {
+        let e = TransferEvent { transfer_id: id.into(), done: 0, total: 0, file: String::new(), state: TransferState::Error, errors: Some(vec![]), message: Some(m) };
+        emit(e);
+        Outcome { state: TransferState::Error, errors: vec![], files_copied: 0 }
+    };
+    let tmp = match private_dir(scratch, id) {
+        Ok(d) => d,
+        Err(e) => return fail(format!("cartella temporanea non creata: {e}")),
+    };
+    let held = Mutex::new(None);
+    let hold = |e: TransferEvent| if e.state == TransferState::Running { emit(e) } else { *crate::lock(&held) = Some(e) };
+    let first = execute(id, &Request::Download { sources: sources.to_vec(), local_dir: tmp.clone(), fresh: false }, from, cancel, &hold, gap);
+    let out = if first.state != TransferState::Done {
+        first
+    } else {
+        let mut got: Vec<PathBuf> = std::fs::read_dir(&tmp).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        got.sort();
+        let second = execute(id, &Request::Upload { sources: got, remote_dir: remote_dir.into(), fresh: true }, to, cancel, &hold, gap);
+        let mut errors = first.errors;
+        errors.extend(second.errors);
+        let errors = capped(errors);
+        if let Some(e) = crate::lock(&held).as_mut() {
+            if e.state == TransferState::Done && !errors.is_empty() {
+                e.message = Some(format!("Completato con {} errori", errors.len()));
+            }
+            e.errors = Some(errors.clone());
+        }
+        Outcome { state: second.state, errors, files_copied: second.files_copied }
+    };
+    let _ = std::fs::remove_dir_all(&tmp);
+    if let Some(e) = held.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        emit(e);
+    }
+    out
+}
+
+/// Cartella nuova, solo per l'utente (0700), dentro `scratch` (creata se manca, anch'essa 0700).
+fn private_dir(scratch: &Path, id: &str) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(scratch)?;
+    for n in 0..1000u32 {
+        let d = scratch.join(format!("relay-{}-{}-{n}", clean(id).replace('/', "_"), std::process::id()));
+        match std::fs::DirBuilder::new().mode(0o700).create(&d) {
+            Ok(()) => return Ok(d),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("nessun nome libero"))
+}
+
 // ---------- registro dei trasferimenti in corso ----------
 
 /// Trasferimenti in corso: ognuno ha il suo thread, il progetto (finestra) che l'ha avviato e il suo flag.
@@ -771,13 +875,20 @@ impl Drop for Registered<'_> {
 impl Transfers {
     /// Avvia il trasferimento su un thread proprio e ne restituisce l'id (unico in questo avvio dell'app).
     pub fn start(self: &Arc<Self>, project_id: &str, req: Request, t: Arc<dyn Transport>, emit: Emitter) -> String {
+        self.start_with(project_id, move |id, cancel| {
+            execute(id, &req, t.as_ref(), cancel, &*emit, EVENT_GAP);
+        })
+    }
+
+    /// Come `start`, per un lavoro qualsiasi: riceve il suo id e il flag di annullamento.
+    pub fn start_with(self: &Arc<Self>, project_id: &str, job: impl FnOnce(&str, &Arc<AtomicBool>) + Send + 'static) -> String {
         let id = format!("t{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let cancel = Arc::new(AtomicBool::new(false));
         crate::lock(&self.active).insert(id.clone(), (project_id.to_string(), cancel.clone()));
         let (me, tid) = (self.clone(), id.clone());
         std::thread::spawn(move || {
             let _guard = Registered { reg: &me, id: tid.clone() };
-            execute(&tid, &req, t.as_ref(), &cancel, &*emit, EVENT_GAP);
+            job(&tid, &cancel);
         });
         id
     }
@@ -799,18 +910,27 @@ impl Transfers {
 use crate::fs_tree::{ensure_inside, roots_of, writable_roots_for_label};
 use tauri::{AppHandle, Manager, Webview};
 
-struct Prepared {
-    project_id: String,
-    server: super::Server,
-    conns: Arc<super::conn::Connections>,
+pub(crate) struct Prepared {
+    pub project_id: String,
+    pub server: super::Server,
+    pub conns: Arc<super::conn::Connections>,
 }
 
-fn prepare(app: &AppHandle, window: &Webview, id: &str) -> Result<(Prepared, crate::store::Store), String> {
+pub(crate) fn prepare(app: &AppHandle, window: &Webview, id: &str) -> Result<(Prepared, crate::store::Store), String> {
     let store = super::trusted_store(app, window)?;
     let project_id = crate::projects::window_project_id(window)?;
     let server = super::find_server(&store, super::read_user_config().as_deref(), id)?;
     let conns = app.state::<Arc<super::conn::Connections>>().inner().clone();
     Ok((Prepared { project_id, server, conns }, store))
+}
+
+/// Avvia un lavoro di trasferimento qualsiasi (spostamento, passaggio tra server) con il suo id e il suo flag di
+/// annullamento; gli eventi vanno al progetto su `ssh:transfer`.
+pub(crate) fn start_job(app: &AppHandle, project_id: &str, job: impl FnOnce(&str, &Arc<AtomicBool>, &dyn Fn(TransferEvent)) + Send + 'static) -> String {
+    let transfers = app.state::<Arc<Transfers>>().inner().clone();
+    let (handle, pid) = (app.clone(), project_id.to_string());
+    let emit = move |e: TransferEvent| crate::projects::emit_to_project(&handle, &pid, "ssh:transfer", e);
+    transfers.start_with(project_id, move |id, cancel| job(id, cancel, &emit))
 }
 
 fn start_transfer(app: &AppHandle, p: Prepared, req: Request) -> String {
@@ -840,7 +960,7 @@ pub async fn ssh_upload(app: AppHandle, window: Webview, id: String, local_paths
             .map(|s| ensure_inside(&roots, Path::new(s)).map_err(|e| e.message))
             .collect::<Result<Vec<_>, _>>()?;
         let remote_dir = remote_path(&p, &remote_dir)?;
-        Ok(start_transfer(&app, p, Request::Upload { sources, remote_dir }))
+        Ok(start_transfer(&app, p, Request::Upload { sources, remote_dir, fresh: false }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -860,7 +980,7 @@ pub async fn ssh_download(app: AppHandle, window: Webview, id: String, remote_pa
             return Err("cartella di destinazione inesistente".to_string());
         }
         let sources = remote_paths.iter().map(|s| remote_path(&p, s)).collect::<Result<Vec<_>, _>>()?;
-        Ok(start_transfer(&app, p, Request::Download { sources, local_dir }))
+        Ok(start_transfer(&app, p, Request::Download { sources, local_dir, fresh: false }))
     })
     .await
     .map_err(|e| e.to_string())?

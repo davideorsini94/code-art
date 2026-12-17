@@ -40,11 +40,11 @@ fn run_req(t: &LocalSh, req: &Request, gap: Duration) -> (Outcome, Vec<TransferE
 }
 
 fn up(src: &[&Path], remote: &Path) -> Request {
-    Request::Upload { sources: src.iter().map(|p| p.to_path_buf()).collect(), remote_dir: remote.to_string_lossy().into_owned() }
+    Request::Upload { sources: src.iter().map(|p| p.to_path_buf()).collect(), remote_dir: remote.to_string_lossy().into_owned(), fresh: false }
 }
 
 fn down(src: &[&Path], local: &Path) -> Request {
-    Request::Download { sources: src.iter().map(|p| p.to_string_lossy().into_owned()).collect(), local_dir: local.to_path_buf() }
+    Request::Download { sources: src.iter().map(|p| p.to_string_lossy().into_owned()).collect(), local_dir: local.to_path_buf(), fresh: false }
 }
 
 fn bytes(n: usize) -> Vec<u8> {
@@ -247,7 +247,7 @@ fn download_conflicts_are_per_item_and_nothing_succeeded_is_an_error() {
 fn download_rejects_bad_remote_paths() {
     let tmp = tempfile::tempdir().unwrap();
     let t = LocalSh::new(tmp.path());
-    let req = Request::Download { sources: vec!["relativo".into(), "/".into(), "/non/esiste/mai".into()], local_dir: tmp.path().into() };
+    let req = Request::Download { sources: vec!["relativo".into(), "/".into(), "/non/esiste/mai".into()], local_dir: tmp.path().into(), fresh: false };
     let (out, _) = run_req(&t, &req, EVENT_GAP);
     assert_eq!(out.state, TransferState::Error);
     assert_eq!(out.errors.len(), 3);
@@ -432,7 +432,7 @@ fn hostile_walker_output_never_writes_outside_the_destination() {
         // primo record non UTF-8
         b"f\t6\t\xff\0".to_vec(),
     ];
-    let src = || Request::Download { sources: vec![root.clone()], local_dir: local.clone() };
+    let src = || Request::Download { sources: vec![root.clone()], local_dir: local.clone(), fresh: false };
     for walk in cases {
         let t = Hostile { inner: LocalSh::new(tmp.path()), walk };
         let out = run_with(&t, &src());
@@ -554,4 +554,110 @@ fn final_errors_are_deduplicated_and_capped() {
     let last = ev.last().unwrap();
     assert_eq!(last.errors.as_ref().unwrap().len(), MAX_ERRORS + 1);
     assert_eq!(last.message.as_deref(), Some("Completato con 150 errori"));
+}
+
+// ---------- «Incolla»: nomi liberi, spostamenti, passaggio tra due server ----------
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn fresh_upload_and_download_never_conflict() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (local, remote) = (tmp.path().join("l"), tmp.path().join("r"));
+    std::fs::create_dir_all(local.join("a/dir")).unwrap();
+    std::fs::create_dir_all(local.join("b")).unwrap();
+    std::fs::create_dir_all(remote.join("dir")).unwrap();
+    std::fs::write(local.join("a/dir/x"), b"1").unwrap();
+    std::fs::write(local.join("a/f.txt"), b"a").unwrap();
+    std::fs::write(local.join("b/f.txt"), b"b").unwrap();
+    std::fs::write(remote.join("f.txt"), b"old").unwrap();
+    let t = LocalSh::new(tmp.path());
+    let req = Request::Upload { sources: vec![local.join("a/dir"), local.join("a/f.txt"), local.join("b/f.txt")], remote_dir: remote.to_string_lossy().into_owned(), fresh: true };
+    let (out, _) = run_req(&t, &req, EVENT_GAP);
+    assert_eq!((out.state, out.errors.len()), (TransferState::Done, 0), "{:?}", out.errors);
+    assert_eq!(names(&remote), ["dir", "dir copia", "f copia 2.txt", "f copia.txt", "f.txt"]);
+    assert_eq!(std::fs::read(remote.join("f.txt")).unwrap(), b"old");
+    assert_eq!(std::fs::read(remote.join("dir copia/x")).unwrap(), b"1");
+    // all'indietro: nel progetto c'è già «f.txt»
+    let back = tmp.path().join("back");
+    std::fs::create_dir(&back).unwrap();
+    std::fs::write(back.join("f.txt"), b"mio").unwrap();
+    let req = Request::Download { sources: vec![remote.join("f.txt").to_string_lossy().into_owned(), remote.join("dir").to_string_lossy().into_owned()], local_dir: back.clone(), fresh: true };
+    let (out, _) = run_req(&t, &req, EVENT_GAP);
+    assert_eq!((out.state, out.errors.len()), (TransferState::Done, 0), "{:?}", out.errors);
+    assert_eq!(names(&back), ["dir", "f copia.txt", "f.txt"]);
+    assert_eq!(std::fs::read(back.join("f.txt")).unwrap(), b"mio");
+}
+
+fn run_moving(t: &LocalSh, req: &Request, after: &dyn Fn() -> Result<(), String>, cancel: Arc<AtomicBool>) -> (Outcome, Vec<TransferEvent>) {
+    let events = Mutex::new(Vec::new());
+    let out = with_after(&|e| events.lock().unwrap().push(e), &|emit| execute("t1", req, t, &cancel, emit, Duration::ZERO), after);
+    (out, events.into_inner().unwrap())
+}
+
+#[test]
+fn the_source_goes_only_after_a_clean_transfer_and_the_last_event_comes_after_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (local, remote) = (tmp.path().join("l"), tmp.path().join("r"));
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::create_dir_all(&remote).unwrap();
+    std::fs::write(local.join("f"), b"x").unwrap();
+    let t = LocalSh::new(tmp.path());
+    let calls = std::cell::Cell::new(0);
+    let ok = || {
+        calls.set(calls.get() + 1);
+        Ok(())
+    };
+    let (out, ev) = run_moving(&t, &up(&[&local.join("f")], &remote), &ok, no_cancel());
+    assert_eq!((out.state, calls.get()), (TransferState::Done, 1));
+    assert_eq!(ev.iter().filter(|e| e.state != TransferState::Running).count(), 1);
+    assert_eq!(ev.last().unwrap().message.as_deref(), Some("Spostamento completato"));
+    // conflitto (errore per voce): l'originale resta
+    let (out, _) = run_moving(&t, &up(&[&local.join("f")], &remote), &ok, no_cancel());
+    assert_eq!((out.state, calls.get()), (TransferState::Error, 1));
+    // annullato: resta
+    let (out, _) = run_moving(&t, &up(&[&local.join("f")], &tmp.path().join("r2")), &ok, Arc::new(AtomicBool::new(true)));
+    assert_eq!((out.state, calls.get()), (TransferState::Cancelled, 1));
+    // rimozione fallita: copiato, ma l'utente lo sa
+    let bad = || Err("permesso negato".to_string());
+    std::fs::create_dir(tmp.path().join("r3")).unwrap();
+    let (out, ev) = run_moving(&t, &up(&[&local.join("f")], &tmp.path().join("r3")), &bad, no_cancel());
+    assert_eq!(out.state, TransferState::Done);
+    let m = ev.last().unwrap().message.clone().unwrap();
+    assert!(m.contains("originale") && m.contains("permesso negato"), "{m}");
+}
+
+#[test]
+fn relay_copies_between_two_servers_through_a_private_temporary_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b, scratch) = (tmp.path().join("a"), tmp.path().join("b"), tmp.path().join("scratch"));
+    std::fs::create_dir_all(a.join("dir/sub")).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("dir/sub/x"), bytes(70_000)).unwrap();
+    std::fs::write(a.join("f"), b"f").unwrap();
+    std::fs::write(b.join("f"), b"old").unwrap();
+    std::os::unix::fs::symlink("f", a.join("dir/l")).unwrap();
+    let (ta, tb) = (LocalSh::new(tmp.path()), LocalSh::new(tmp.path()));
+    let events = Mutex::new(Vec::new());
+    let sources = vec![a.join("dir").to_string_lossy().into_owned(), a.join("f").to_string_lossy().into_owned()];
+    let out = relay("t1", &ta, &tb, &sources, &b.to_string_lossy(), &scratch, &no_cancel(), &|e| events.lock().unwrap().push(e), Duration::ZERO);
+    let ev = events.into_inner().unwrap();
+    assert_eq!(out.state, TransferState::Done);
+    assert_eq!(names(&b), ["dir", "f", "f copia"]);
+    assert_eq!(std::fs::read(b.join("dir/sub/x")).unwrap(), bytes(70_000));
+    assert_eq!(std::fs::read(b.join("f")).unwrap(), b"old");
+    // il link saltato allo scaricamento resta tra gli errori finali; un solo evento finale
+    assert_eq!(out.errors.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["dir/l"]);
+    assert_eq!(ev.iter().filter(|e| e.state != TransferState::Running).count(), 1);
+    assert!(!scratch.exists() || std::fs::read_dir(&scratch).unwrap().next().is_none(), "cartella temporanea rimasta");
+    // annullato subito: niente arriva a destinazione
+    let b2 = tmp.path().join("b2");
+    std::fs::create_dir(&b2).unwrap();
+    let out = relay("t2", &ta, &tb, &sources, &b2.to_string_lossy(), &scratch, &Arc::new(AtomicBool::new(true)), &|_| {}, Duration::ZERO);
+    assert_eq!(out.state, TransferState::Cancelled);
+    assert!(names(&b2).is_empty());
 }

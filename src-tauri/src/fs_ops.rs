@@ -19,7 +19,7 @@ fn err(message: impl Into<String>) -> FsError {
 // ---------- nomi ----------
 
 /// «nome.ts» → «nome copia.ts», «nome copia 2.ts»…; una copia di «nome copia.ts» continua la stessa numerazione.
-fn copy_name(name: &str, is_dir: bool, n: usize) -> String {
+pub(crate) fn copy_name(name: &str, is_dir: bool, n: usize) -> String {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 && !is_dir => name.split_at(i),
         _ => (name, ""),
@@ -177,6 +177,8 @@ pub fn move_into(from: &Path, dir: &Path, trash: &dyn Fn(&Path) -> Res<()>) -> R
 pub trait FileClipboard: Send + Sync {
     /// Sostituisce gli appunti con questi file; restituisce il nuovo `changeCount`.
     fn write(&self, paths: &[PathBuf]) -> Result<i64, String>;
+    /// Sostituisce gli appunti con del testo; restituisce il nuovo `changeCount`.
+    fn write_text(&self, text: &str) -> Result<i64, String>;
     fn change_count(&self) -> i64;
     /// Ci sono file? Guarda solo i tipi, senza leggere il contenuto.
     fn has_files(&self) -> bool;
@@ -213,10 +215,13 @@ pub struct Placed {
 pub struct PlaceResult {
     pub items: Vec<Placed>,
     pub error: Option<String>,
+    /// Avviato un trasferimento (elementi di un server incollati qui): il suo id, avanzamento su `ssh:transfer`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<String>,
 }
 
 impl PlaceResult {
-    fn fail(&mut self, from: &str, e: FsError) {
+    pub(crate) fn fail(&mut self, from: &str, e: FsError) {
         let name = from.rsplit('/').next().unwrap_or(from);
         self.error.get_or_insert_with(|| format!("«{name}»: {}", e.message));
     }
@@ -239,6 +244,16 @@ pub fn clipboard_write(store: &Store, label: &str, cb: &dyn FileClipboard, cut: 
     let count = cb.write(&files).map_err(err)?;
     *state = is_cut.then(|| CutFiles { count, label: label.into(), paths });
     Ok(())
+}
+
+/// Prende i file tagliati da questa finestra se gli appunti sono ancora quelli del taglio (per incollarli altrove,
+/// per esempio su un server): da qui in poi non sono più «tagliati».
+pub fn take_cut(label: &str, cb: &dyn FileClipboard, cut: &Cut) -> Vec<String> {
+    let mut state = crate::lock(&cut.0);
+    match state.as_ref() {
+        Some(c) if c.label == label && c.count == cb.change_count() => state.take().map(|c| c.paths).unwrap_or_default(),
+        _ => vec![],
+    }
 }
 
 pub fn clipboard_state(label: &str, cb: &dyn FileClipboard, cut: &Cut) -> ClipState {
@@ -327,6 +342,14 @@ mod mac {
         Ok(pb.changeCount() as i64)
     }
 
+    pub fn write_text(pb: &NSPasteboard, text: &str) -> Result<i64, String> {
+        pb.clearContents();
+        if !pb.setString_forType(&NSString::from_str(text), unsafe { objc2_app_kit::NSPasteboardTypeString }) {
+            return Err("gli appunti non hanno accettato il testo".into());
+        }
+        Ok(pb.changeCount() as i64)
+    }
+
     pub fn has_files(pb: &NSPasteboard) -> bool {
         let kind = unsafe { NSPasteboardTypeFileURL };
         pb.types().is_some_and(|t| t.containsObject(kind))
@@ -364,6 +387,10 @@ impl FileClipboard for SystemClipboard {
         let paths = paths.to_vec();
         self.on_main(move |pb| mac::write(pb, &paths)).unwrap_or_else(|| Err("appunti non disponibili".into()))
     }
+    fn write_text(&self, text: &str) -> Result<i64, String> {
+        let text = text.to_string();
+        self.on_main(move |pb| mac::write_text(pb, &text)).unwrap_or_else(|| Err("appunti non disponibili".into()))
+    }
     fn change_count(&self) -> i64 {
         self.on_main(|pb| pb.changeCount() as i64).unwrap_or(-1)
     }
@@ -394,15 +421,36 @@ pub async fn fs_clipboard_write(app: AppHandle, window: Webview, store: State<'_
 }
 
 #[tauri::command]
-pub async fn fs_clipboard_state(app: AppHandle, window: Webview, state: State<'_, Arc<Cut>>) -> Res<ClipState> {
-    let (state, label) = (state.inner().clone(), window.label().to_string());
-    off_main(move || Ok(clipboard_state(&label, &SystemClipboard(app), &state))).await
+pub async fn fs_clipboard_state(app: AppHandle, window: Webview, state: State<'_, Arc<Cut>>, remote: State<'_, Arc<crate::ssh::clip::RemoteClip>>) -> Res<ClipState> {
+    let (state, remote, label) = (state.inner().clone(), remote.inner().clone(), window.label().to_string());
+    off_main(move || {
+        let cb = SystemClipboard(app);
+        let mut st = clipboard_state(&label, &cb, &state);
+        // elementi di un server copiati da questa finestra: «Incolla» li scarica qui
+        st.files |= remote.current(&cb, &label).is_some();
+        Ok(st)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn fs_paste(app: AppHandle, window: Webview, store: State<'_, Store>, state: State<'_, Arc<Cut>>, dir: String) -> Res<PlaceResult> {
-    let (store, state, label) = (store.inner().clone(), state.inner().clone(), window.label().to_string());
-    off_main(move || paste(&store, &label, &SystemClipboard(app), &state, &dir, &crate::fs_tree::trash_path)).await
+pub async fn fs_paste(
+    app: AppHandle,
+    window: Webview,
+    store: State<'_, Store>,
+    state: State<'_, Arc<Cut>>,
+    remote: State<'_, Arc<crate::ssh::clip::RemoteClip>>,
+    dir: String,
+) -> Res<PlaceResult> {
+    let (store, state, remote, label) = (store.inner().clone(), state.inner().clone(), remote.inner().clone(), window.label().to_string());
+    off_main(move || {
+        // gli appunti remoti valgono solo se sono l'ultima copia: allora si scarica dal server
+        if let Some(r) = crate::ssh::clip::paste_into_project(&app, &window, &remote, &dir) {
+            return r;
+        }
+        paste(&store, &label, &SystemClipboard(app), &state, &dir, &crate::fs_tree::trash_path)
+    })
+    .await
 }
 
 #[tauri::command]
