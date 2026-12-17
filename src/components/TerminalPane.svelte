@@ -342,6 +342,7 @@
     found = { index: -1, total: 0 }
     const l = active === null ? undefined : live.get(active)
     l?.search.clearDecorations()
+    l?.term.clearSelection() // l'occorrenza resta selezionata: ⌘C la copierebbe
     l?.term.focus()
   }
 

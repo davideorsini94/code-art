@@ -21,7 +21,7 @@
   import { STATUS_TIP, convTitle } from '../lib/conv/labels'
   import FindBar from './FindBar.svelte'
   import { findZone } from '../lib/find/zones'
-  import { chatMatches, startAt } from '../lib/find/chat'
+  import { chatMatches, rowCount, startAt } from '../lib/find/chat'
   import { rangesIn } from '../lib/find/text'
   import { paint, unpaint } from '../lib/find/highlight'
 
@@ -158,7 +158,7 @@
   function step(d: 1 | -1) {
     const n = matches.length
     if (!n) return
-    cur = (curIdx + d + n) % n
+    cur = curIdx < 0 ? (d === 1 ? 0 : n - 1) : (curIdx + d + n) % n
     void reveal()
   }
 
@@ -169,7 +169,8 @@
     unpaint('chat')
   }
 
-  /** Disegna le evidenziazioni nelle righe in pagina; restituisce l'occorrenza attiva (se la sua riga è disegnata). */
+  /** Disegna le evidenziazioni nelle righe in pagina (solo quelle disegnate, e solo se hanno occorrenze); restituisce
+   *  l'occorrenza attiva, se la sua riga è disegnata. */
   function paintChat(): Range | null {
     const el = scroller
     if (!finding || !el || !fq.q) {
@@ -179,17 +180,33 @@
     const all: Range[] = []
     let active: Range | null = null
     const at = matches[curIdx]
-    for (const r of new Set(matches.map((m) => m.row))) {
-      const item = rows[r]?.item
-      const node = item && el.querySelector(`[data-row-id="${CSS.escape(item.id)}"]`)
-      if (!node) continue
+    visible.forEach((row, i) => {
+      if (!rowCount(row, fq.q, fq.cs)) return
+      const node = el.querySelector(`[data-row-id="${CSS.escape(row.item.id)}"]`)
+      if (!node) return
       const rs = rangesIn(node, fq.q, fq.cs)
       all.push(...rs)
-      if (at && at.row === r && rs.length) active = rs[Math.min(at.nth, rs.length - 1)]
-    }
+      if (at && at.row === range.start + i && rs.length) active = rs[Math.min(at.nth, rs.length - 1)]
+    })
     paint('chat', all, active)
     return active
   }
+
+  /** Porta l'occorrenza in vista se non lo è (anche di lato, in un blocco di codice largo). */
+  function bringIntoView(active: Range | null): boolean {
+    if (!active || !scroller || typeof active.getBoundingClientRect !== 'function') return false
+    const r = active.getBoundingClientRect()
+    const box = scroller.getBoundingClientRect()
+    if (r.top >= box.top && r.bottom <= box.bottom) return true
+    scroller.scrollTop += r.top - box.top - box.height / 3
+    scrollTop = scroller.scrollTop
+    const host = active.startContainer.parentElement
+    host?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    return false
+  }
+
+  // dopo un salto lontano le righe appena disegnate si misurano e spostano tutto: si ricorregge per qualche frame
+  let settle = 0
 
   /** Porta in vista l'occorrenza attiva: prima la sua riga (anche se non è disegnata), poi il punto esatto. */
   async function reveal() {
@@ -203,12 +220,8 @@
       scrollTop = scroller.scrollTop
     }
     await tick()
-    const active = paintChat()
-    if (active && scroller && typeof active.getBoundingClientRect === 'function') {
-      const r = active.getBoundingClientRect()
-      const box = scroller.getBoundingClientRect()
-      if (r.top < box.top || r.bottom > box.bottom) scroller.scrollTop += r.top - box.top - box.height / 3
-    }
+    bringIntoView(paintChat())
+    settle = 4
   }
 
   // righe ridisegnate (scorrimento, streaming) o occorrenze cambiate: si rifanno le evidenziazioni
@@ -218,7 +231,25 @@
     void ver
     void matches
     void curIdx
-    void tick().then(() => untrack(paintChat))
+    void tick().then(() =>
+      untrack(() => {
+        const active = paintChat()
+        if (settle > 0) {
+          settle--
+          if (bringIntoView(active)) settle = 0
+        }
+      }),
+    )
+  })
+
+  // un'altra conversazione: la ricerca riparte da zero (posizione e occorrenze erano dell'altra)
+  let findConv: string | null = null
+  $effect(() => {
+    const cur = id ?? null
+    if (cur !== findConv) {
+      findConv = cur
+      untrack(() => finding && closeFind())
+    }
   })
 
   onMount(() => () => unpaint('chat'))

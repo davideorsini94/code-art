@@ -75,6 +75,29 @@ describe('⌘F verso il riquadro giusto', () => {
     expect(e.defaultPrevented).toBe(false)
   })
 
+  it('con il fuoco fuori da ogni riquadro (palette, un campo) non ricade sull\'ultimo cliccato', () => {
+    const a = zone()
+    a.btn.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    const e = key()
+    onFindKey(e)
+    expect(a.open).not.toHaveBeenCalled()
+    expect(e.defaultPrevented).toBe(false)
+  })
+
+  it('un riquadro nascosto (pannello chiuso) non riceve ⌘F', () => {
+    const a = zone()
+    a.btn.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    a.el.style.display = 'none'
+    const e = key()
+    onFindKey(e)
+    expect(a.open).not.toHaveBeenCalled()
+    expect(e.defaultPrevented).toBe(false)
+  })
+
   it('riquadri annidati: vince il più interno', () => {
     const outer = zone()
     const inner = document.createElement('div')

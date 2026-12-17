@@ -112,6 +112,7 @@ describe('ConvPane: ricerca con ⌘F', () => {
   async function setup() {
     reg.clear()
     vi.stubGlobal('Highlight', FakeHighlight)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
     vi.stubGlobal('CSS', { escape: (x: string) => x, highlights: reg })
     const { onFindKey } = await import('../lib/find/zones')
     window.addEventListener('keydown', onFindKey)
@@ -133,6 +134,15 @@ describe('ConvPane: ricerca con ⌘F', () => {
     return { input, off: () => window.removeEventListener('keydown', onFindKey) }
   }
   afterEach(() => vi.unstubAllGlobals())
+
+  it('cambiando conversazione la ricerca si chiude', async () => {
+    const { off } = await setup()
+    conversations.all = [conv, { ...conv, sessionId: 's2' }]
+    conversations.activeId = 's2'
+    flushSync()
+    expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+    off()
+  })
 
   it('conta le occorrenze nei messaggi (non negli strumenti) ed evidenzia quella attiva', async () => {
     const { fireEvent, waitFor } = await import('@testing-library/svelte')

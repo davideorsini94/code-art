@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import FindBar from './FindBar.svelte'
 
@@ -70,5 +70,14 @@ describe('FindBar', () => {
     await rerender({ focusToken: 1 })
     expect(document.activeElement).toBe(input)
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 3])
+  })
+
+  it('Invio durante la composizione (IME) non salta; le frecce non tolgono il fuoco al campo', async () => {
+    const { input, onnext } = setup({ total: 2, index: 0 })
+    await fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(onnext).not.toHaveBeenCalled()
+    const down = createEvent.mouseDown(screen.getByRole('button', { name: 'Successiva' }))
+    await fireEvent(screen.getByRole('button', { name: 'Successiva' }), down)
+    expect(down.defaultPrevented).toBe(true)
   })
 })

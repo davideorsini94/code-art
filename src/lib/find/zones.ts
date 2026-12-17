@@ -34,14 +34,24 @@ export function findZone(node: Element, open: () => void) {
   }
 }
 
+/** Il riquadro è sullo schermo (un pannello chiuso resta montato, nascosto). */
+function shown(el: Element): boolean {
+  for (let n: Element | null = el; n; n = n.parentElement) {
+    if (n instanceof HTMLElement && (n.hidden || getComputedStyle(n).display === 'none')) return false
+  }
+  return true
+}
+
 /** Ascoltatore `keydown` della finestra. */
 export function onFindKey(e: KeyboardEvent) {
   if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return
   if (e.code !== 'KeyF' && e.key.toLowerCase() !== 'f') return
   const active = document.activeElement
   if (active?.closest('.monaco-editor')) return
-  const z = (active && active !== document.body ? zoneOf(active) : null) ?? (last?.isConnected ? last : null)
-  const open = z ? zones.get(z) : undefined
+  // il fuoco in un elemento fuori da ogni riquadro (palette, un campo, un dialogo) non ricade sull'ultimo cliccato
+  const focused = active && active !== document.body && active !== document.documentElement
+  const z = focused ? zoneOf(active) : last?.isConnected ? last : null
+  const open = z && shown(z) ? zones.get(z) : undefined
   if (!open) return
   e.preventDefault()
   open()

@@ -34,8 +34,11 @@
 
   const count = $derived(!q ? '' : total === 0 ? 'Nessun risultato' : index >= 0 ? `${index + 1} di ${total}` : `${total} risultat${total === 1 ? 'o' : 'i'}`)
 
+  // un clic sui pulsanti non toglie il fuoco al campo: Invio ed Esc continuano a funzionare
+  const keep = (e: MouseEvent) => e.preventDefault()
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault()
       if (e.shiftKey) onprev()
       else onnext()
@@ -50,12 +53,12 @@
 <div class="find glass-strong" role="search" data-find-ignore>
   <input bind:this={input} type="search" aria-label="Cerca" placeholder="Cerca" spellcheck="false" autocomplete="off" value={q}
     oninput={(e) => { q = e.currentTarget.value; onquery(q, cs) }} {onkeydown} />
-  <button class="tog" class:on={cs} aria-pressed={cs} aria-label="Maiuscole/minuscole" use:tooltip={'Distingui maiuscole e minuscole'}
+  <button class="tog" onmousedown={keep} class:on={cs} aria-pressed={cs} aria-label="Maiuscole/minuscole" use:tooltip={'Distingui maiuscole e minuscole'}
     onclick={() => { cs = !cs; onquery(q, cs); input?.focus() }}>Aa</button>
   <span class="count" data-testid="find-count" aria-live="polite">{count}</span>
-  <button aria-label="Precedente" use:tooltip={{ text: 'Occorrenza precedente', shortcut: '⇧↵' }} disabled={total === 0} onclick={onprev}><Icon name="arrowUp" size={13} /></button>
-  <button aria-label="Successiva" use:tooltip={{ text: 'Occorrenza successiva', shortcut: '↵' }} disabled={total === 0} onclick={onnext}><Icon name="arrowDown" size={13} /></button>
-  <button aria-label="Chiudi ricerca" use:tooltip={{ text: 'Chiudi la ricerca', shortcut: 'Esc' }} onclick={onclose}><Icon name="x" size={13} /></button>
+  <button aria-label="Precedente" onmousedown={keep} use:tooltip={{ text: 'Occorrenza precedente', shortcut: '⇧↵' }} disabled={total === 0} onclick={onprev}><Icon name="arrowUp" size={13} /></button>
+  <button aria-label="Successiva" onmousedown={keep} use:tooltip={{ text: 'Occorrenza successiva', shortcut: '↵' }} disabled={total === 0} onclick={onnext}><Icon name="arrowDown" size={13} /></button>
+  <button aria-label="Chiudi ricerca" onmousedown={keep} use:tooltip={{ text: 'Chiudi la ricerca', shortcut: 'Esc' }} onclick={onclose}><Icon name="x" size={13} /></button>
 </div>
 
 <style>

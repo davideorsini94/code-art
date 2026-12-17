@@ -2,7 +2,7 @@
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ctl = vi.hoisted(() => ({ failTerm: false, writes: [] as unknown[], search: [] as { findNext: ReturnType<typeof vi.fn>; findPrevious: ReturnType<typeof vi.fn>; clearDecorations: ReturnType<typeof vi.fn>; emit: (r: { resultIndex: number; resultCount: number }) => void }[] }))
+const ctl = vi.hoisted(() => ({ failTerm: false, cleared: 0, writes: [] as unknown[], search: [] as { findNext: ReturnType<typeof vi.fn>; findPrevious: ReturnType<typeof vi.fn>; clearDecorations: ReturnType<typeof vi.fn>; emit: (r: { resultIndex: number; resultCount: number }) => void }[] }))
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
@@ -21,6 +21,9 @@ vi.mock('@xterm/xterm', () => ({
       ctl.writes.push(d)
     }
     focus() {}
+    clearSelection() {
+      ctl.cleared++
+    }
     dispose() {}
     onData() {}
     onResize() {}
@@ -235,6 +238,7 @@ describe('TerminalPane', () => {
 describe('TerminalPane: ricerca con ⌘F', () => {
   beforeEach(() => {
     ctl.search = []
+    ctl.cleared = 0
     window.addEventListener('keydown', onFindKey)
   })
   afterEach(() => window.removeEventListener('keydown', onFindKey))
@@ -275,6 +279,7 @@ describe('TerminalPane: ricerca con ⌘F', () => {
     await fireEvent.keyDown(input, { key: 'Escape' })
     expect(ctl.search[0].clearDecorations).toHaveBeenCalled()
     expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+    expect(ctl.cleared).toBe(1) // la selezione dell'occorrenza non resta per ⌘C
   })
 
   it('testo vuoto: niente ricerca, evidenziazioni tolte', async () => {

@@ -20,8 +20,12 @@ function apply() {
   const active = [...parts.values()].flatMap((p) => (p.active ? [p.active] : []))
   if (all.length) api.reg.set('ca-find', new api.Make(...all))
   else api.reg.delete('ca-find')
-  if (active.length) api.reg.set('ca-find-active', new api.Make(...active))
-  else api.reg.delete('ca-find-active')
+  if (active.length) {
+    // sopra le altre occorrenze, qualunque sia l'ordine nel registro
+    const h = new api.Make(...active) as { priority?: number }
+    h.priority = 1
+    api.reg.set('ca-find-active', h)
+  } else api.reg.delete('ca-find-active')
 }
 
 export function paint(owner: string, all: Range[], active: Range | null) {
