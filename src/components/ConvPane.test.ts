@@ -99,3 +99,67 @@ describe('ConvPane', () => {
     conversations.activeId = null
   })
 })
+
+describe('ConvPane: ricerca con ⌘F', () => {
+  class FakeHighlight {
+    ranges: Range[]
+    constructor(...r: Range[]) {
+      this.ranges = r
+    }
+  }
+  const reg = new Map<string, FakeHighlight>()
+
+  async function setup() {
+    reg.clear()
+    vi.stubGlobal('Highlight', FakeHighlight)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+    vi.stubGlobal('CSS', { escape: (x: string) => x, highlights: reg })
+    const { onFindKey } = await import('../lib/find/zones')
+    window.addEventListener('keydown', onFindKey)
+    conversations.all = [conv]
+    conversations.activeId = 's1'
+    chat.states = {
+      ...chat.states,
+      s1: initialState([
+        { kind: 'user', id: 'u1', text: 'Errore nel build', images: [] },
+        { kind: 'tool', id: 't1', name: 'Bash', input: { command: 'make' }, result: 'errore', ok: true, parentId: null, filePath: null },
+        { kind: 'assistant', id: 'a1', text: 'Ho corretto l\'**errore**. Un altro errore resta.' },
+      ]),
+    }
+    render(ConvPane)
+    flushSync()
+    screen.getByRole('log').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true }))
+    const input = (await screen.findByRole('searchbox', { name: 'Cerca' })) as HTMLInputElement
+    return { input, off: () => window.removeEventListener('keydown', onFindKey) }
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('cambiando conversazione la ricerca si chiude', async () => {
+    const { off } = await setup()
+    conversations.all = [conv, { ...conv, sessionId: 's2' }]
+    conversations.activeId = 's2'
+    flushSync()
+    expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+    off()
+  })
+
+  it('conta le occorrenze nei messaggi (non negli strumenti) ed evidenzia quella attiva', async () => {
+    const { fireEvent, waitFor } = await import('@testing-library/svelte')
+    const { input, off } = await setup()
+    await fireEvent.input(input, { target: { value: 'errore' } })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('1 di 3'))
+    await waitFor(() => expect(reg.get('ca-find')?.ranges.length).toBe(3))
+    expect(reg.get('ca-find-active')?.ranges[0].toString()).toBe('Errore')
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('2 di 3'))
+    await waitFor(() => expect(reg.get('ca-find-active')?.ranges[0].startContainer.textContent).toBe('errore'))
+    await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('3 di 3'))
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+    expect(reg.has('ca-find')).toBe(false)
+    off()
+  })
+})

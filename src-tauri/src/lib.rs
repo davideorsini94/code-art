@@ -46,6 +46,7 @@ pub fn run() {
         .manage(projects::Quitting::default())
         .manage(fs_tree::Watchers::default())
         .manage(Arc::new(fs_ops::Cut::default()))
+        .manage(Arc::new(ssh::clip::RemoteClip::default()))
         .manage(Arc::new(edit_keys::EditKeys::default()))
         .manage(pty::Ptys::default())
         .manage(search::Searches::default())
@@ -264,6 +265,10 @@ pub fn run() {
             ssh::ssh_mkdir,
             ssh::ssh_rename,
             ssh::ssh_delete,
+            ssh::clip::ssh_clipboard_write,
+            ssh::clip::ssh_clipboard_state,
+            ssh::clip::ssh_paste,
+            ssh::clip::ssh_duplicate,
             ssh::transfer::ssh_upload,
             ssh::transfer::ssh_download,
             ssh::transfer::ssh_transfer_cancel,

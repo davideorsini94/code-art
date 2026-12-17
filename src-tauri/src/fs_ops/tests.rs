@@ -13,6 +13,9 @@ impl FileClipboard for Fake {
         *s = (s.0 + 1, paths.to_vec());
         Ok(s.0)
     }
+    fn write_text(&self, _: &str) -> Result<i64, String> {
+        self.write(&[])
+    }
     fn change_count(&self) -> i64 {
         self.0.lock().unwrap().0
     }
@@ -265,6 +268,9 @@ struct Busy(Fake, Mutex<bool>);
 impl FileClipboard for Busy {
     fn write(&self, p: &[PathBuf]) -> Result<i64, String> {
         self.0.write(p)
+    }
+    fn write_text(&self, t: &str) -> Result<i64, String> {
+        self.0.write_text(t)
     }
     fn change_count(&self) -> i64 {
         let n = self.0.change_count();

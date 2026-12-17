@@ -23,7 +23,7 @@ export const settingsGet = (key: string) => invoke<string | null>('settings_get'
 export const settingsSet = (key: string, value: string) => invoke<void>('settings_set', { key, value })
 
 // ---- file system ----
-import type { DirEntry, FileContent, FsClipState, FsError, FsPlaceResult } from './types'
+import type { DirEntry, FileContent, FsClipState, FsError, FsPlaceResult, RemoteClipState } from './types'
 export const fsList = (path: string) => invoke<DirEntry[]>('fs_list', { path })
 export const fsCreate = (path: string, isDir: boolean) => invoke<void>('fs_create', { path, isDir })
 export const fsRename = (from: string, to: string) => invoke<void>('fs_rename', { from, to })
@@ -198,7 +198,11 @@ export const sshWrite = (id: string, path: string, text: string, version: string
 export const sshMkdir = (id: string, path: string) => invoke<void>('ssh_mkdir', { id, path })
 export const sshRename = (id: string, from: string, to: string) => invoke<void>('ssh_rename', { id, from, to })
 /** Il core chiede la conferma con un dialogo nativo («Elimina sul server»); annullata = errore `io`. */
-export const sshDelete = (id: string, path: string) => invoke<void>('ssh_delete', { id, path })
+export const sshDelete = (id: string, paths: string[]) => invoke<void>('ssh_delete', { id, paths })
+export const sshClipboardWrite = (id: string, paths: string[], cut: boolean) => invoke<void>('ssh_clipboard_write', { id, paths, cut })
+export const sshClipboardState = () => invoke<RemoteClipState>('ssh_clipboard_state')
+export const sshPaste = (id: string, dir: string) => invoke<FsPlaceResult>('ssh_paste', { id, dir })
+export const sshDuplicate = (id: string, paths: string[]) => invoke<FsPlaceResult>('ssh_duplicate', { id, paths })
 
 /** Trasferimenti: ritornano l'id; avanzamento su `ssh:transfer` (vedi `listenProject`). I percorsi locali devono stare
  *  dentro il progetto. Una destinazione che esiste non si sovrascrive mai: è un errore di quella voce. */

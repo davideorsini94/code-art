@@ -4,7 +4,9 @@ export type DirEntry = { name: string; path: string; isDir: boolean; ignored: bo
 /** Appunti di sistema visti dall'albero: ci sono file? quali sono stati tagliati da questa finestra? */
 export type FsClipState = { files: boolean; cut: string[] }
 /** Esito di incolla, duplica e spostamento: ciò che è riuscito, e il primo errore. */
-export type FsPlaceResult = { items: { from: string; to: string; moved: boolean }[]; error: string | null }
+export type FsPlaceResult = { items: { from: string; to: string; moved: boolean }[]; error: string | null; transfer?: string }
+/** Appunti remoti (elementi di un server copiati o tagliati da questa finestra) e file del Mac negli appunti. */
+export type RemoteClipState = { serverId: string | null; paths: string[]; cut: boolean; files: boolean }
 export type FileContent = { text: string; mtimeMs: number }
 export type ConvStatus = 'working' | 'waiting' | 'idle'
 export type Conversation = {

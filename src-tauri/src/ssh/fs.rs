@@ -88,10 +88,28 @@ if [ -L \"$1\" ]; then printf l; elif [ -d \"$1\" ]; then printf d; elif [ -e \"
 
 pub const DELETE_SCRIPT: &str = "set -e; [ \"$1\" = / ] && exit 9; [ \"$1\" = \"$HOME\" ] && exit 9; rm -rf -- \"$1\"";
 
+/// `$1` `c` (copia) o `m` (sposta), `$2` sorgente, `$3` cartella di destinazione, poi i nomi da provare in ordine: usa
+/// il primo libero (nemmeno un link rotto) e stampa il percorso finale. Copia con `cp -RPp` (i link restano link); una
+/// copia fallita a metà si toglie; se `-p` non si può rispettare (file system senza permessi Unix) si riprova senza.
+/// Nessun nome libero = uscita 4.
+pub const PLACE_SCRIPT: &str = "m=$1; src=$2; dir=$3; shift 3; \
+[ -e \"$src\" ] || [ -L \"$src\" ] || exit 6; [ -d \"$dir\" ] || exit 12; \
+case $dir in */) pre=$dir;; *) pre=$dir/;; esac; \
+for n in \"$@\"; do d=$pre$n; \
+if [ -e \"$d\" ] || [ -L \"$d\" ]; then continue; fi; \
+if [ \"$m\" = c ]; then cp -RPp -- \"$src\" \"$d\" 2>/dev/null || { rm -rf -- \"$d\"; cp -RP -- \"$src\" \"$d\" || { rm -rf -- \"$d\"; exit 8; }; }; \
+else mv -- \"$src\" \"$d\" || exit 8; fi; \
+printf %s \"$d\"; exit 0; done; exit 4";
+
+/// Esce con 5 se la cartella `$2` sta dentro `$1` (o è `$1`), confrontando i percorsi reali (`pwd -P`: link e `..`
+/// risolti); `$1` non cartella o `$2` inesistente = 0.
+pub const NEST_SCRIPT: &str = "a=$(cd -- \"$1\" 2>/dev/null && pwd -P) || exit 0; b=$(cd -- \"$2\" 2>/dev/null && pwd -P) || exit 0; \
+case $b/ in \"$a\"/*) exit 5;; esac; exit 0";
+
 /// Tutti gli script di questo modulo (per i test delle shell).
 #[cfg(test)]
 pub const ALL_SCRIPTS: &[&str] =
-    &[HOME_SCRIPT, LIST_SCRIPT, STAT_SCRIPT, READ_SCRIPT, WRITE_SCRIPT, MKDIR_SCRIPT, RENAME_SCRIPT, KIND_SCRIPT, DELETE_SCRIPT];
+    &[HOME_SCRIPT, LIST_SCRIPT, STAT_SCRIPT, READ_SCRIPT, WRITE_SCRIPT, MKDIR_SCRIPT, RENAME_SCRIPT, KIND_SCRIPT, DELETE_SCRIPT, PLACE_SCRIPT, NEST_SCRIPT];
 
 pub type Runner<'a> = &'a dyn Fn(&str, &[&str], Option<Vec<u8>>) -> Result<ToolOutput, String>;
 
@@ -235,6 +253,7 @@ fn script_error(out: &ToolOutput, what: &str) -> FsError {
         EXIT_WRITE => "scrittura non riuscita sul server".to_string(),
         EXIT_PROTECTED => "questa cartella non si può eliminare".to_string(),
         10 => "è una cartella".to_string(),
+        12 => "la destinazione non è una cartella".to_string(),
         5 => "cartella non leggibile sul server".to_string(),
         _ => {
             let e = sanitize_display(out.stderr.trim());
@@ -340,6 +359,120 @@ pub fn delete(r: Runner, server_name: &str, path: &str, confirm: &dyn Fn(&str) -
     run(r, DELETE_SCRIPT, &[&path], None, "eliminazione").map(|_| ())
 }
 
+// ---------- copia, spostamento, eliminazione di più voci ----------
+
+/// Nomi liberi da provare per `name`: il nome stesso, poi «nome copia», «nome copia 2»… fino a «copia 50» (stessa regola
+/// dell'albero del progetto, `fs_ops::copy_name`).
+pub fn candidates(name: &str, is_dir: bool) -> Vec<String> {
+    let mut out = vec![name.to_string()];
+    for n in 1..=50 {
+        let c = crate::fs_ops::copy_name(name, is_dir, n);
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn parent_of(p: &str) -> &str {
+    match p.rfind('/') {
+        Some(0) => "/",
+        Some(i) => &p[..i],
+        None => p,
+    }
+}
+
+/// La cartella `dir` sta dentro `src` (o è `src`) sul server, a percorsi reali?
+pub fn nested(r: Runner, src: &str, dir: &str) -> Result<bool, FsError> {
+    let out = r(NEST_SCRIPT, &[src, dir], None).map_err(|e| err("io", e))?;
+    match out.status {
+        0 => Ok(false),
+        5 => Ok(true),
+        _ => Err(script_error(&out, "controllo")),
+    }
+}
+
+fn place(r: Runner, mode: &str, from: &str, dir: &str) -> Result<String, FsError> {
+    validate_path(from)?;
+    validate_path(dir)?;
+    let from = trim_slashes(from);
+    let dir = trim_slashes(dir);
+    if from == "/" {
+        return Err(err("io", "percorso non valido"));
+    }
+    if dir == from || dir.starts_with(&format!("{from}/")) || nested(r, &from, &dir)? {
+        return Err(err("io", "una cartella non può finire dentro se stessa"));
+    }
+    let name = from.rsplit('/').next().unwrap_or_default();
+    let kind = run(r, KIND_SCRIPT, &[&from], None, "lettura").ok().map(|o| o.stdout);
+    let names = candidates(name, kind.as_deref() == Some(b"d"));
+    let mut args: Vec<&str> = vec![mode, &from, &dir];
+    args.extend(names.iter().map(String::as_str));
+    let what = if mode == "c" { "copia" } else { "spostamento" };
+    let out = r(PLACE_SCRIPT, &args, None).map_err(|e| err("io", e))?;
+    if out.status == EXIT_EXISTS {
+        return Err(err("io", "troppe copie con lo stesso nome"));
+    }
+    if out.status != 0 {
+        return Err(script_error(&out, what));
+    }
+    String::from_utf8(out.stdout).map_err(|_| err("io", "risposta non valida"))
+}
+
+/// Copia `from` (file, cartella o link) dentro `dir` sul server, con un nome libero; restituisce il nuovo percorso.
+pub fn copy_into(r: Runner, from: &str, dir: &str) -> Result<String, FsError> {
+    place(r, "c", from, dir)
+}
+
+/// Sposta `from` dentro `dir` sul server, con un nome libero; già lì = niente da fare.
+pub fn move_into(r: Runner, from: &str, dir: &str) -> Result<String, FsError> {
+    validate_path(from)?;
+    validate_path(dir)?;
+    let f = trim_slashes(from);
+    if parent_of(&f) == trim_slashes(dir) {
+        return Ok(f);
+    }
+    place(r, "m", from, dir)
+}
+
+/// Conferma per più voci: quante, le prime tre per nome, il server.
+pub fn delete_many_message(server_name: &str, names: &[String]) -> String {
+    let shown: Vec<String> = names.iter().take(3).map(|n| format!("«{}»", sanitize_display(n))).collect();
+    let more = if names.len() > 3 { format!(" e altri {}", names.len() - 3) } else { String::new() };
+    format!(
+        "Eliminare {} elementi ({}{more}) dal server «{}»? Le cartelle si eliminano con tutto il loro contenuto. L'operazione non si può annullare.",
+        names.len(),
+        shown.join(", "),
+        sanitize_display(server_name)
+    )
+}
+
+/// Come `delete`, per più voci con una sola conferma: tutte controllate prima del dialogo; una non valida = nessuna.
+pub fn delete_many(r: Runner, server_name: &str, paths: &[String], confirm: &dyn Fn(&str) -> bool) -> Result<(), FsError> {
+    if paths.len() <= 1 {
+        let p = paths.first().ok_or_else(|| err("io", "nessun elemento da eliminare"))?;
+        return delete(r, server_name, p, confirm);
+    }
+    let mut clean = Vec::new();
+    for p in paths {
+        validate_path(p)?;
+        if p.split('/').any(|c| c == ".." || c == ".") {
+            return Err(err("io", "percorso non valido per l'eliminazione"));
+        }
+        let p = trim_slashes(p);
+        run(r, KIND_SCRIPT, &[&p], None, "eliminazione")?;
+        clean.push(p);
+    }
+    let names: Vec<String> = clean.iter().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).collect();
+    if !confirm(&delete_many_message(server_name, &names)) {
+        return Err(err("io", "eliminazione annullata"));
+    }
+    for p in &clean {
+        run(r, DELETE_SCRIPT, &[p], None, "eliminazione")?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +551,9 @@ mod tests {
             mkdir(&r, &p(&d, "nuova")).unwrap();
             rename(&r, &f, &p(&d, "g.txt")).unwrap();
             delete(&r, "Dev", &p(&d, "nuova"), &|_| true).unwrap();
+            mkdir(&r, &p(&d, "dst")).unwrap();
+            assert_eq!(copy_into(&r, &p(&d, "g.txt"), &p(&d, "")).unwrap(), p(&d, "g copia.txt"), "{login}");
+            assert_eq!(move_into(&r, &p(&d, "g copia.txt"), &p(&d, "dst")).unwrap(), p(&d, "dst/g copia.txt"), "{login}");
             assert_eq!(std::fs::read_to_string(p(&d, "g.txt")).unwrap(), "due");
             assert!(!d.path().join("nuova").exists() && !d.path().join("f.txt").exists());
         }
@@ -761,5 +897,124 @@ mod tests {
         };
         let e = mkdir(&odd, "/a").unwrap_err();
         assert!(e.message.contains("boom?"), "{}", e.message);
+    }
+
+    #[test]
+    fn copy_into_never_overwrites_and_keeps_links() {
+        let d = dir();
+        let r = local("/bin/sh");
+        std::fs::create_dir_all(d.path().join("src/sub")).unwrap();
+        std::fs::write(d.path().join("src/sub/f.txt"), "x").unwrap();
+        symlink("sub/f.txt", d.path().join("src/l")).unwrap();
+        std::fs::create_dir(d.path().join("dst")).unwrap();
+        std::fs::write(d.path().join("a.txt"), "A").unwrap();
+        let to = copy_into(&r, &p(&d, "src"), &p(&d, "dst")).unwrap();
+        assert_eq!(to, p(&d, "dst/src"));
+        assert_eq!(std::fs::read_to_string(d.path().join("dst/src/sub/f.txt")).unwrap(), "x");
+        assert!(std::fs::symlink_metadata(d.path().join("dst/src/l")).unwrap().file_type().is_symlink());
+        // nome preso: «copia», poi «copia 2»; l'originale resta
+        assert_eq!(copy_into(&r, &p(&d, "src"), &p(&d, "dst")).unwrap(), p(&d, "dst/src copia"));
+        assert_eq!(copy_into(&r, &p(&d, "src"), &p(&d, "dst")).unwrap(), p(&d, "dst/src copia 2"));
+        assert_eq!(copy_into(&r, &p(&d, "a.txt"), &p(&d, "")).unwrap(), p(&d, "a copia.txt"));
+        assert_eq!(std::fs::read_to_string(d.path().join("a.txt")).unwrap(), "A");
+        // dentro se stessa, sorgente mancante, destinazione non cartella
+        assert!(copy_into(&r, &p(&d, "src"), &p(&d, "src/sub")).unwrap_err().message.contains("dentro se stessa"));
+        assert!(copy_into(&r, &p(&d, "manca"), &p(&d, "dst")).is_err());
+        assert!(copy_into(&r, &p(&d, "src"), &p(&d, "a.txt")).is_err());
+        assert!(copy_into(&r, "relativo", &p(&d, "dst")).is_err());
+    }
+
+    #[test]
+    fn copy_into_handles_hostile_names() {
+        let d = dir();
+        let r = local("/bin/sh");
+        std::fs::create_dir(d.path().join("dst")).unwrap();
+        for n in ["-rf", "a b", "$(id)", "it's", "x;y"] {
+            std::fs::write(d.path().join(n), n).unwrap();
+            let to = copy_into(&r, &p(&d, n), &p(&d, "dst")).unwrap();
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), n);
+        }
+    }
+
+    #[test]
+    fn move_into_moves_with_a_free_name_and_same_folder_is_a_no_op() {
+        let d = dir();
+        let r = local("/bin/sh");
+        std::fs::create_dir_all(d.path().join("dst")).unwrap();
+        std::fs::write(d.path().join("a.txt"), "A").unwrap();
+        std::fs::write(d.path().join("dst/a.txt"), "old").unwrap();
+        let to = move_into(&r, &p(&d, "a.txt"), &p(&d, "dst")).unwrap();
+        assert_eq!(to, p(&d, "dst/a copia.txt"));
+        assert!(!d.path().join("a.txt").exists());
+        assert_eq!(std::fs::read_to_string(d.path().join("dst/a.txt")).unwrap(), "old");
+        assert_eq!(move_into(&r, &p(&d, "dst/a.txt"), &p(&d, "dst")).unwrap(), p(&d, "dst/a.txt"));
+        std::fs::create_dir(d.path().join("c")).unwrap();
+        assert!(move_into(&r, &p(&d, "c"), &p(&d, "c")).is_err());
+        assert!(move_into(&r, &p(&d, "c"), &format!("{}/", p(&d, "c"))).is_err());
+    }
+
+    #[test]
+    fn free_names_follow_the_local_rule() {
+        let names = candidates("x copia.ts", false);
+        assert_eq!(names[0], "x copia.ts");
+        assert_eq!(names[1], "x copia 2.ts");
+        assert_eq!(candidates("cart", true)[1], "cart copia");
+        assert_eq!(candidates("cart.d", true)[1], "cart.d copia");
+        assert_eq!(candidates(".env", false)[1], ".env copia");
+        assert_eq!(candidates("a", false).len(), 51);
+    }
+
+    #[test]
+    fn delete_many_asks_once_and_names_what_goes() {
+        let d = dir();
+        let r = local("/bin/sh");
+        for n in ["a", "b", "c"] {
+            std::fs::write(d.path().join(n), n).unwrap();
+        }
+        std::fs::create_dir(d.path().join("k")).unwrap();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let yes = |m: &str| {
+            seen.borrow_mut().push(m.to_string());
+            true
+        };
+        let no = |m: &str| {
+            seen.borrow_mut().push(m.to_string());
+            false
+        };
+        let all: Vec<String> = ["a", "b", "c", "k"].iter().map(|n| p(&d, n)).collect();
+        assert!(delete_many(&r, "Dev", &all, &no).unwrap_err().message.contains("annullata"));
+        assert!(d.path().join("a").exists());
+        let m = seen.borrow()[0].clone();
+        assert!(m.contains("4 elementi") && m.contains("«a»") && m.contains("«Dev»") && m.contains("contenuto"), "{m}");
+        delete_many(&r, "Dev", &all, &yes).unwrap();
+        assert_eq!(seen.borrow().len(), 2);
+        assert!(["a", "b", "c", "k"].iter().all(|n| !d.path().join(n).exists()));
+        // uno solo: stesso messaggio di sempre; uno non valido = nessun dialogo, niente cancellato
+        std::fs::write(d.path().join("z"), "z").unwrap();
+        assert!(delete_many(&r, "Dev", &[p(&d, "z"), "/".into()], &yes).is_err());
+        assert!(d.path().join("z").exists());
+        assert_eq!(seen.borrow().len(), 2);
+        delete_many(&r, "Dev", &[p(&d, "z")], &yes).unwrap();
+        assert!(seen.borrow()[2].contains("il file «z»"));
+        assert!(delete_many(&r, "Dev", &[], &yes).is_err());
+    }
+
+    #[test]
+    fn nesting_is_checked_on_real_paths_not_spellings() {
+        let d = dir();
+        let r = local("/bin/sh");
+        std::fs::create_dir_all(d.path().join("src/sub")).unwrap();
+        std::fs::create_dir(d.path().join("other")).unwrap();
+        std::fs::write(d.path().join("f"), "x").unwrap();
+        symlink(d.path().join("src/sub"), d.path().join("via")).unwrap();
+        assert!(nested(&r, &p(&d, "src"), &p(&d, "via")).unwrap());
+        assert!(nested(&r, &p(&d, "src"), &p(&d, "src")).unwrap());
+        assert!(!nested(&r, &p(&d, "src"), &p(&d, "other")).unwrap());
+        assert!(!nested(&r, &p(&d, "f"), &p(&d, "other")).unwrap());
+        // «srcx» non è dentro «src»
+        std::fs::create_dir(d.path().join("srcx")).unwrap();
+        assert!(!nested(&r, &p(&d, "src"), &p(&d, "srcx")).unwrap());
+        // la copia lo rifiuta anche scritto così
+        assert!(copy_into(&r, &p(&d, "src"), &p(&d, "via")).unwrap_err().message.contains("dentro se stessa"));
     }
 }
