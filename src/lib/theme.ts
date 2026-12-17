@@ -54,3 +54,17 @@ export const xtermTheme = {
   blue: palette.accent,
   brightBlack: palette.faint,
 }
+
+/** `fg` con opacità `alpha` sopra `bg`, come `#rrggbb` opaco (le decorazioni di xterm non accettano la trasparenza). */
+export function blend(fg: string, bg: string, alpha: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16)
+  return '#' + [1, 3, 5].map((i) => Math.round(ch(fg, i) * alpha + ch(bg, i) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+}
+
+/** Occorrenze della ricerca ⌘F nel terminale: gli stessi toni di `::highlight(ca-find)` in app.css. */
+export const xtermFind = {
+  matchBackground: blend(palette.wait, palette.surface1, 0.3),
+  matchOverviewRuler: palette.wait,
+  activeMatchBackground: blend(palette.wait, palette.surface1, 0.75),
+  activeMatchColorOverviewRuler: palette.wait,
+}

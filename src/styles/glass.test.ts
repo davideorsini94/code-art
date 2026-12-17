@@ -115,3 +115,12 @@ describe('src/lib/theme.ts (Monaco, xterm)', () => {
     expect(monacoColors['editorWidget.background']).toBe(palette.surface2)
   })
 })
+
+describe('blend', () => {
+  it('mescola due colori opachi', async () => {
+    const { blend } = await import('../lib/theme')
+    expect(blend('#ffffff', '#000000', 0.5)).toBe('#808080')
+    expect(blend('#ffb454', '#151821', 1)).toBe('#ffb454')
+    expect(blend('#ffb454', '#151821', 0)).toBe('#151821')
+  })
+})

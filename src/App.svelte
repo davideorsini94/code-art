@@ -29,6 +29,7 @@
   import { search } from './lib/stores/search.svelte'
   import { guardWindowDrops } from './lib/dropguard'
   import { onMount, untrack } from 'svelte'
+  import { onFindKey } from './lib/find/zones'
   import { terminals } from './lib/stores/terminals.svelte'
   import { tooltip } from './lib/tooltip'
   import { clampWidths, editorColumnShown, gridTemplate, loadLayout, saveLayout, MIN_WIDTH, type ResizableCol } from './lib/layout'
@@ -43,6 +44,11 @@
 
   // file o link rilasciati fuori dalle zone di rilascio non devono far navigare la WebView (anche nel benvenuto)
   onMount(() => guardWindowDrops())
+  // ⌘F: barra di ricerca del riquadro con il fuoco (terminale, chat, anteprima .md); nell'editor resta quella di Monaco
+  onMount(() => {
+    window.addEventListener('keydown', onFindKey)
+    return () => window.removeEventListener('keydown', onFindKey)
+  })
 
   let unlistenMenu: (() => void) | undefined
   onMount(() => {

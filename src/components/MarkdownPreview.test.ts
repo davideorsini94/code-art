@@ -54,3 +54,38 @@ describe('MarkdownPreview images', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalled()
   })
 })
+
+describe('MarkdownPreview: ricerca con ⌘F', () => {
+  class FakeHighlight {
+    ranges: Range[]
+    constructor(...r: Range[]) {
+      this.ranges = r
+    }
+  }
+  const reg = new Map<string, FakeHighlight>()
+
+  it('cerca nell\'anteprima, anche a cavallo della formattazione, e si aggiorna se il testo cambia', async () => {
+    const { fireEvent } = await import('@testing-library/svelte')
+    const { onFindKey } = await import('../lib/find/zones')
+    vi.stubGlobal('Highlight', FakeHighlight)
+    vi.stubGlobal('CSS', { escape: (x: string) => x, highlights: reg })
+    window.addEventListener('keydown', onFindKey)
+    const r = render(MarkdownPreview, { text: 'alfa beta alfa e **al**fa', path: PATH })
+    screen.getByTestId('md-preview').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true }))
+    const input = (await screen.findByRole('searchbox', { name: 'Cerca' })) as HTMLInputElement
+    await fireEvent.input(input, { target: { value: 'alfa' } })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('1 di 3'))
+    expect(reg.get('ca-find')?.ranges.length).toBe(3)
+    await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('3 di 3'))
+    expect(reg.get('ca-find-active')?.ranges[0].toString()).toBe('alfa')
+    await r.rerender({ text: 'solo un alfa', path: PATH })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('1 di 1'))
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+    expect(reg.has('ca-find')).toBe(false)
+    window.removeEventListener('keydown', onFindKey)
+    vi.unstubAllGlobals()
+  })
+})

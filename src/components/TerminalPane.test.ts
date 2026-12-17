@@ -2,7 +2,7 @@
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ctl = vi.hoisted(() => ({ failTerm: false, writes: [] as unknown[] }))
+const ctl = vi.hoisted(() => ({ failTerm: false, writes: [] as unknown[], search: [] as { findNext: ReturnType<typeof vi.fn>; findPrevious: ReturnType<typeof vi.fn>; clearDecorations: ReturnType<typeof vi.fn>; emit: (r: { resultIndex: number; resultCount: number }) => void }[] }))
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
@@ -28,6 +28,22 @@ vi.mock('@xterm/xterm', () => ({
 }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
+vi.mock('@xterm/addon-search', () => ({
+  SearchAddon: class {
+    cb: (r: { resultIndex: number; resultCount: number }) => void = () => {}
+    findNext = vi.fn(() => true)
+    findPrevious = vi.fn(() => true)
+    clearDecorations = vi.fn()
+    onDidChangeResults = (cb: (r: { resultIndex: number; resultCount: number }) => void) => {
+      this.cb = cb
+      return { dispose() {} }
+    }
+    emit = (r: { resultIndex: number; resultCount: number }) => this.cb(r)
+    constructor() {
+      ctl.search.push(this as never)
+    }
+  },
+}))
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 vi.mock('../lib/events', () => ({ listenProject: vi.fn(async () => () => {}) }))
 vi.mock('../lib/external', () => ({ openExternal: vi.fn() }))
@@ -44,6 +60,7 @@ vi.mock('../lib/ipc', () => ({
 }))
 
 import TerminalPane from './TerminalPane.svelte'
+import { onFindKey } from '../lib/find/zones'
 import * as ipc from '../lib/ipc'
 import { projectStore } from '../lib/stores/project.svelte'
 import { terminals } from '../lib/stores/terminals.svelte'
@@ -212,5 +229,59 @@ describe('TerminalPane', () => {
     await fireEvent.click(screen.getAllByLabelText(/^Chiudi/)[0])
     await waitFor(() => expect(tabs()).toHaveLength(1))
     expect(terminals.visible).toBe(true)
+  })
+})
+
+describe('TerminalPane: ricerca con ⌘F', () => {
+  beforeEach(() => {
+    ctl.search = []
+    window.addEventListener('keydown', onFindKey)
+  })
+  afterEach(() => window.removeEventListener('keydown', onFindKey))
+
+  const cmdF = (el: Element) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true }))
+
+  async function openFind() {
+    render(TerminalPane, { visible: true })
+    await waitFor(() => expect(tabs()).toHaveLength(1))
+    await waitFor(() => expect(ctl.search).toHaveLength(1))
+    tabs()[0].focus()
+    cmdF(tabs()[0])
+    return (await screen.findByRole('searchbox', { name: 'Cerca' })) as HTMLInputElement
+  }
+
+  it('⌘F nel terminale apre la barra e cerca nella scheda attiva mentre si scrive', async () => {
+    const input = await openFind()
+    await fireEvent.input(input, { target: { value: 'error' } })
+    const s = ctl.search[0]
+    expect(s.findNext).toHaveBeenLastCalledWith('error', expect.objectContaining({ incremental: true, caseSensitive: false, decorations: expect.any(Object) }))
+    s.emit({ resultIndex: 1, resultCount: 5 })
+    await waitFor(() => expect(screen.getByTestId('find-count').textContent).toBe('2 di 5'))
+  })
+
+  it('Invio = successiva, ⇧Invio = precedente', async () => {
+    const input = await openFind()
+    await fireEvent.input(input, { target: { value: 'x' } })
+    const s = ctl.search[0]
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    expect(s.findNext).toHaveBeenLastCalledWith('x', expect.objectContaining({ incremental: false }))
+    await fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(s.findPrevious).toHaveBeenLastCalledWith('x', expect.objectContaining({ caseSensitive: false }))
+  })
+
+  it('Esc chiude la barra e toglie le evidenziazioni', async () => {
+    const input = await openFind()
+    await fireEvent.input(input, { target: { value: 'x' } })
+    await fireEvent.keyDown(input, { key: 'Escape' })
+    expect(ctl.search[0].clearDecorations).toHaveBeenCalled()
+    expect(screen.queryByRole('searchbox', { name: 'Cerca' })).toBeNull()
+  })
+
+  it('testo vuoto: niente ricerca, evidenziazioni tolte', async () => {
+    const input = await openFind()
+    await fireEvent.input(input, { target: { value: 'x' } })
+    await fireEvent.input(input, { target: { value: '' } })
+    expect(ctl.search[0].findNext).toHaveBeenCalledTimes(1)
+    expect(ctl.search[0].clearDecorations).toHaveBeenCalled()
   })
 })

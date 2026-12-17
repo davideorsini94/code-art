@@ -19,6 +19,11 @@
   import { shouldStick } from '../lib/conv/stick'
   import { tooltip } from '../lib/tooltip'
   import { STATUS_TIP, convTitle } from '../lib/conv/labels'
+  import FindBar from './FindBar.svelte'
+  import { findZone } from '../lib/find/zones'
+  import { chatMatches, startAt } from '../lib/find/chat'
+  import { rangesIn } from '../lib/find/text'
+  import { paint, unpaint } from '../lib/find/highlight'
 
   /** Altezza stimata di una riga non ancora misurata. */
   const ESTIMATE = 72
@@ -130,10 +135,98 @@
     return { destroy: () => ro.disconnect() }
   }
 
+  // ---- ricerca (⌘F) nella conversazione aperta ----
+  let finding = $state(false)
+  let findToken = $state(0)
+  let fq = $state({ q: '', cs: false })
+  let cur = $state(-1)
+  const matches = $derived(finding ? chatMatches(rows, fq.q, fq.cs) : [])
+  // durante lo streaming le occorrenze possono cambiare: l'indice resta nei limiti
+  const curIdx = $derived(Math.min(cur, matches.length - 1))
+
+  function openFind() {
+    finding = true
+    findToken++
+  }
+
+  function setQuery(q: string, cs: boolean) {
+    fq = { q, cs }
+    cur = startAt(chatMatches(rows, q, cs), range.start)
+    void reveal()
+  }
+
+  function step(d: 1 | -1) {
+    const n = matches.length
+    if (!n) return
+    cur = (curIdx + d + n) % n
+    void reveal()
+  }
+
+  function closeFind() {
+    finding = false
+    fq = { q: '', cs: false }
+    cur = -1
+    unpaint('chat')
+  }
+
+  /** Disegna le evidenziazioni nelle righe in pagina; restituisce l'occorrenza attiva (se la sua riga è disegnata). */
+  function paintChat(): Range | null {
+    const el = scroller
+    if (!finding || !el || !fq.q) {
+      unpaint('chat')
+      return null
+    }
+    const all: Range[] = []
+    let active: Range | null = null
+    const at = matches[curIdx]
+    for (const r of new Set(matches.map((m) => m.row))) {
+      const item = rows[r]?.item
+      const node = item && el.querySelector(`[data-row-id="${CSS.escape(item.id)}"]`)
+      if (!node) continue
+      const rs = rangesIn(node, fq.q, fq.cs)
+      all.push(...rs)
+      if (at && at.row === r && rs.length) active = rs[Math.min(at.nth, rs.length - 1)]
+    }
+    paint('chat', all, active)
+    return active
+  }
+
+  /** Porta in vista l'occorrenza attiva: prima la sua riga (anche se non è disegnata), poi il punto esatto. */
+  async function reveal() {
+    const m = matches[curIdx]
+    if (!m || !scroller) return paintChat()
+    stick = false
+    const node = scroller.querySelector(`[data-row-id="${CSS.escape(rows[m.row].item.id)}"]`)
+    if (!node) {
+      const top = hs.slice(0, m.row).reduce((a, b) => a + b, 0)
+      scroller.scrollTop = Math.max(0, top - viewport / 3)
+      scrollTop = scroller.scrollTop
+    }
+    await tick()
+    const active = paintChat()
+    if (active && scroller && typeof active.getBoundingClientRect === 'function') {
+      const r = active.getBoundingClientRect()
+      const box = scroller.getBoundingClientRect()
+      if (r.top < box.top || r.bottom > box.bottom) scroller.scrollTop += r.top - box.top - box.height / 3
+    }
+  }
+
+  // righe ridisegnate (scorrimento, streaming) o occorrenze cambiate: si rifanno le evidenziazioni
+  $effect(() => {
+    if (!finding) return
+    void visible
+    void ver
+    void matches
+    void curIdx
+    void tick().then(() => untrack(paintChat))
+  })
+
+  onMount(() => () => unpaint('chat'))
+
   const dotClass = $derived(conv ? { working: 'work', waiting: 'wait', idle: 'done' }[conv.status] : 'done')
 </script>
 
-<div class="pane">
+<div class="pane" use:findZone={openFind}>
   <ConvTabs />
   {#if !id || !conv}
     <p class="empty">Apri una conversazione dall'elenco o premi ＋ per crearne una nuova.</p>
@@ -151,6 +244,11 @@
       {/if}
     </header>
 
+    <div class="listwrap">
+    {#if finding}
+      <FindBar index={matches.length ? curIdx : -1} total={matches.length} focusToken={findToken}
+        onquery={setQuery} onnext={() => step(1)} onprev={() => step(-1)} onclose={closeFind} />
+    {/if}
     <div class="list" bind:this={scroller} use:measureViewport {onscroll} role="log" aria-label="Messaggi">
       {#if chat.errorFor(id) && !cs}
         <p class="err" role="alert">{chat.errorFor(id)}</p>
@@ -161,10 +259,11 @@
       {:else}
         {#if virtual}<div style:height="{range.top}px" aria-hidden="true"></div>{/if}
         {#each visible as row (row.item.id)}
-          <div class="r" use:measureRow={`${id}/${row.item.id}`}><ChatItem {row} sessionId={id} /></div>
+          <div class="r" data-row-id={row.item.id} use:measureRow={`${id}/${row.item.id}`}><ChatItem {row} sessionId={id} /></div>
         {/each}
         {#if virtual}<div style:height="{range.bottom}px" aria-hidden="true"></div>{/if}
       {/if}
+    </div>
     </div>
 
     <div class="bottom">
@@ -186,7 +285,8 @@
   .chatH { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 9px; }
   .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .was { color: var(--faint); font-size: 11px; margin: 2px 0 0 17px; }
-  .list { flex: 1; min-height: 0; overflow-y: auto; margin: 10px -4px 0; padding: 0 4px; }
+  .listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 10px; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
   .r { padding-bottom: 9px; }
   .bottom { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
   .composer-slot:empty { display: none; }

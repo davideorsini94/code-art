@@ -7,7 +7,7 @@
   import { projectBranch, ptyKill, ptyPickCwd, ptyResize, ptySpawn, ptySpawnSsh, ptyWrite } from '../lib/ipc'
   import { UNTRUSTED } from '../lib/errors'
   import { PtyInbox } from '../lib/pty-inbox'
-  import { xtermTheme } from '../lib/theme'
+  import { xtermFind, xtermTheme } from '../lib/theme'
   import { projectStore } from '../lib/stores/project.svelte'
   import { git } from '../lib/stores/git.svelte'
   import { editor } from '../lib/stores/editor.svelte'
@@ -17,14 +17,17 @@
   import { folderLabel, moveTab, tabTitle } from '../lib/terminal/tabs'
   import { buildNewMenu, normalizeCustom, onlyPrimary, slotToIndex, type NewMenuItem } from '../lib/terminal/menu'
   import { tooltip } from '../lib/tooltip'
+  import FindBar from './FindBar.svelte'
+  import { findZone } from '../lib/find/zones'
 
   type XTerm = import('@xterm/xterm').Terminal
   type Fit = import('@xterm/addon-fit').FitAddon
-  type Mods = { Terminal: typeof import('@xterm/xterm').Terminal; FitAddon: typeof import('@xterm/addon-fit').FitAddon; WebLinksAddon: typeof import('@xterm/addon-web-links').WebLinksAddon }
+  type Search = import('@xterm/addon-search').SearchAddon
+  type Mods = { Terminal: typeof import('@xterm/xterm').Terminal; FitAddon: typeof import('@xterm/addon-fit').FitAddon; WebLinksAddon: typeof import('@xterm/addon-web-links').WebLinksAddon; SearchAddon: typeof import('@xterm/addon-search').SearchAddon }
 
   type Remote = { serverId: string; dir: string }
   type Tab = { key: number; cwd: string; remote: Remote | null; repo: string | null; openBranch: string | null; custom: string | null; shell: string; id: number | null; exited: boolean }
-  type Live = { term: XTerm; fit: Fit; el: HTMLDivElement; id: number | null }
+  type Live = { term: XTerm; fit: Fit; search: Search; el: HTMLDivElement; id: number | null }
 
   let { visible }: { visible: boolean } = $props()
 
@@ -52,8 +55,8 @@
   }
 
   function load(): Promise<Mods> {
-    loading ??= Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-web-links'), import('@xterm/xterm/css/xterm.css')])
-      .then(([x, f, w]) => (mods = { Terminal: x.Terminal, FitAddon: f.FitAddon, WebLinksAddon: w.WebLinksAddon }))
+    loading ??= Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-web-links'), import('@xterm/addon-search'), import('@xterm/xterm/css/xterm.css')])
+      .then(([x, f, w, s]) => (mods = { Terminal: x.Terminal, FitAddon: f.FitAddon, WebLinksAddon: w.WebLinksAddon, SearchAddon: s.SearchAddon }))
       .catch((e) => {
         loading = undefined // un errore non resta in cache: la prossima apertura riprova
         throw e
@@ -165,6 +168,7 @@
     host.appendChild(el)
     let term: XTerm
     let fit: Fit
+    let search: Search
     try {
       term = new m.Terminal({
         theme: xtermTheme,
@@ -181,14 +185,19 @@
         // solo http(s), sempre nel browser di sistema: mai navigare la WebView
         new m.WebLinksAddon((_e, uri) => void openExternal(uri)),
       )
-      // ⌃` è del pannello, non della shell
-      term.attachCustomKeyEventHandler((e) => !(e.ctrlKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')))
+      search = new m.SearchAddon()
+      term.loadAddon(search)
+      search.onDidChangeResults((r) => {
+        if (active === key) found = { index: r.resultIndex, total: r.resultCount }
+      })
+      // ⌃` è del pannello e ⌘F della barra di ricerca, non della shell
+      term.attachCustomKeyEventHandler((e) => !(e.ctrlKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')) && !isCmdF(e))
       term.open(el)
     } catch (e) {
       el.remove() // niente div vuoto sopra i terminali esistenti
       throw e
     }
-    const l: Live = { term, fit, el, id: null }
+    const l: Live = { term, fit, search, el, id: null }
     live.set(key, l)
     tabs.push({ key, cwd, remote, repo: null, openBranch: null, custom: null, shell: '', id: null, exited: false })
     if (!remote)
@@ -241,7 +250,13 @@
   }
 
   function select(key: number) {
-    active = key
+    if (key !== active) {
+      if (active !== null) live.get(active)?.search.clearDecorations()
+      found = { index: -1, total: 0 }
+      active = key
+      // con la barra aperta la ricerca continua nella nuova scheda
+      if (finding && query.q) void tick().then(() => runFind('next', true))
+    }
     void tick().then(() => refit())
   }
 
@@ -295,6 +310,40 @@
     ro.observe(host)
     return () => ro.disconnect()
   })
+
+  // ---- ricerca (⌘F) ----
+  let finding = $state(false)
+  let findToken = $state(0)
+  let found = $state({ index: -1, total: 0 })
+  let query = { q: '', cs: false }
+  const isCmdF = (e: KeyboardEvent) => e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.code === 'KeyF' || e.key.toLowerCase() === 'f')
+
+  function openFind() {
+    finding = true
+    findToken++
+  }
+
+  function runFind(dir: 'next' | 'prev', incremental = false) {
+    const s = active === null ? undefined : live.get(active)?.search
+    if (!s) return
+    if (!query.q) {
+      s.clearDecorations()
+      found = { index: -1, total: 0 }
+      return
+    }
+    const opts = { caseSensitive: query.cs, incremental, decorations: xtermFind }
+    if (dir === 'next') s.findNext(query.q, opts)
+    else s.findPrevious(query.q, opts)
+  }
+
+  function closeFind() {
+    finding = false
+    query = { q: '', cs: false }
+    found = { index: -1, total: 0 }
+    const l = active === null ? undefined : live.get(active)
+    l?.search.clearDecorations()
+    l?.term.focus()
+  }
 
   // ---- rinomina ----
   let renaming = $state<{ key: number; text: string } | null>(null)
@@ -404,7 +453,7 @@
   })
 </script>
 
-<div class="term-pane">
+<div class="term-pane" use:findZone={openFind}>
   <!-- svelte-ignore a11y_interactive_supports_focus (le schede sono focalizzabili) -->
   <div class="tabs" role="tablist" ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropSlot = null }}>
     {#each tabs as t, i (t.key)}
@@ -432,7 +481,13 @@
   {#if pickError}
     <div class="err" role="alert">{pickError}</div>
   {/if}
-  <div class="host" bind:this={host}></div>
+  <div class="host" bind:this={host}>
+    {#if finding}
+      <FindBar index={found.index} total={found.total} focusToken={findToken}
+        onquery={(q, cs) => { query = { q, cs }; runFind('next', true) }}
+        onnext={() => runFind('next')} onprev={() => runFind('prev')} onclose={closeFind} />
+    {/if}
+  </div>
 </div>
 
 {#if menu}

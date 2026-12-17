@@ -1,7 +1,11 @@
 <script lang="ts">
   // Anteprima markdown: l'HTML nasce solo da renderMarkdown (sanificato). Le immagini locali (percorsi relativi
   // al file, dentro il progetto) si caricano con fs_read_bytes e diventano URL blob: la rete non entra mai.
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
+  import FindBar from './FindBar.svelte'
+  import { findZone } from '../lib/find/zones'
+  import { rangesIn } from '../lib/find/text'
+  import { paint, unpaint } from '../lib/find/highlight'
   import { renderMarkdown } from '../lib/safe-markdown'
   import { links } from '../lib/conv/links'
   import { fsReadBytes } from '../lib/ipc'
@@ -90,18 +94,77 @@
     return () => io?.disconnect()
   })
 
+  // ---- ricerca (⌘F) nell'anteprima ----
+  const owner = `md-${Math.random().toString(36).slice(2)}`
+  let finding = $state(false)
+  let findToken = $state(0)
+  let fq = $state({ q: '', cs: false })
+  let found = $state<Range[]>([])
+  let cur = $state(-1)
+  let scroller = $state<HTMLElement>()
+
+  function openFind() {
+    finding = true
+    findToken++
+  }
+
+  function show(scroll: boolean) {
+    const r = found[cur] ?? null
+    paint(owner, found, r)
+    if (!scroll || !r || !scroller || typeof r.getBoundingClientRect !== 'function') return
+    const box = scroller.getBoundingClientRect()
+    const at = r.getBoundingClientRect()
+    if (at.top < box.top || at.bottom > box.bottom) scroller.scrollTop += at.top - box.top - box.height / 3
+  }
+
+  /** Ricalcola le occorrenze; `keep` = resta il più vicino possibile all'occorrenza attiva (testo cambiato). */
+  function search(keep: boolean) {
+    found = host && fq.q ? rangesIn(host, fq.q, fq.cs) : []
+    cur = found.length ? (keep ? Math.min(Math.max(cur, 0), found.length - 1) : 0) : -1
+    show(!keep)
+  }
+
+  function step(d: 1 | -1) {
+    if (!found.length) return
+    cur = (cur + d + found.length) % found.length
+    show(true)
+  }
+
+  function closeFind() {
+    finding = false
+    fq = { q: '', cs: false }
+    found = []
+    cur = -1
+    unpaint(owner)
+  }
+
+  // il documento è stato ridisegnato: le vecchie occorrenze puntano a nodi che non ci sono più
+  $effect(() => {
+    void text
+    if (!finding) return
+    void tick().then(() => untrack(() => search(true)))
+  })
+
   onDestroy(() => {
+    unpaint(owner)
     alive = false
     loader.dispose()
     ready.clear()
   })
 </script>
 
-<div class="preview" data-testid="md-preview">
-  <article class="md" bind:this={host} use:links>{@html renderMarkdown(text, opts)}</article>
+<div class="wrap" use:findZone={openFind}>
+  {#if finding}
+    <FindBar index={cur} total={found.length} focusToken={findToken}
+      onquery={(q, cs) => { fq = { q, cs }; search(false) }} onnext={() => step(1)} onprev={() => step(-1)} onclose={closeFind} />
+  {/if}
+  <div class="preview" data-testid="md-preview" bind:this={scroller}>
+    <article class="md" bind:this={host} use:links>{@html renderMarkdown(text, opts)}</article>
+  </div>
 </div>
 
 <style>
+  .wrap { position: relative; height: 100%; }
   .preview { height: 100%; overflow: auto; padding: 22px 28px 48px; box-sizing: border-box; }
   .md { max-width: 820px; margin: 0 auto; font-size: 14px; line-height: 1.7; color: var(--txt); overflow-wrap: anywhere; user-select: text; }
   .md :global(h1), .md :global(h2), .md :global(h3), .md :global(h4), .md :global(h5), .md :global(h6) { line-height: 1.3; margin: 1.6em 0 0.6em; font-weight: 650; }
