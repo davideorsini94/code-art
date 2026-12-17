@@ -786,11 +786,18 @@ pub fn with_after(emit: &dyn Fn(TransferEvent), run: Run, after: &dyn Fn() -> Re
     let held = Mutex::new(None);
     let out = run(&|e: TransferEvent| if e.state == TransferState::Running { emit(e) } else { *crate::lock(&held) = Some(e) });
     let Some(mut last) = held.into_inner().unwrap_or_else(|e| e.into_inner()) else { return out };
+    let mut out = out;
     if out.state == TransferState::Done && out.errors.is_empty() {
-        last.message = Some(match after() {
-            Ok(()) => MOVED.to_string(),
-            Err(m) => format!("Copiato, ma l'originale non è stato tolto: {}", clean(&m)),
-        });
+        match after() {
+            Ok(()) => last.message = Some(MOVED.to_string()),
+            Err(m) => {
+                // tra gli errori: l'elenco dei trasferimenti non lo nasconde da solo
+                let e = err_entry("", format!("originale non tolto: {}", clean(&m)));
+                last.message = Some(format!("Copiato, ma l'originale non è stato tolto: {}", clean(&m)));
+                last.errors = Some(vec![e.clone()]);
+                out.errors.push(e);
+            }
+        }
     }
     emit(last);
     out

@@ -90,20 +90,26 @@ pub const DELETE_SCRIPT: &str = "set -e; [ \"$1\" = / ] && exit 9; [ \"$1\" = \"
 
 /// `$1` `c` (copia) o `m` (sposta), `$2` sorgente, `$3` cartella di destinazione, poi i nomi da provare in ordine: usa
 /// il primo libero (nemmeno un link rotto) e stampa il percorso finale. Copia con `cp -RPp` (i link restano link); una
-/// copia fallita a metà si toglie. Nessun nome libero = uscita 4.
+/// copia fallita a metà si toglie; se `-p` non si può rispettare (file system senza permessi Unix) si riprova senza.
+/// Nessun nome libero = uscita 4.
 pub const PLACE_SCRIPT: &str = "m=$1; src=$2; dir=$3; shift 3; \
 [ -e \"$src\" ] || [ -L \"$src\" ] || exit 6; [ -d \"$dir\" ] || exit 12; \
 case $dir in */) pre=$dir;; *) pre=$dir/;; esac; \
 for n in \"$@\"; do d=$pre$n; \
 if [ -e \"$d\" ] || [ -L \"$d\" ]; then continue; fi; \
-if [ \"$m\" = c ]; then cp -RPp -- \"$src\" \"$d\" || { rm -rf -- \"$d\"; exit 8; }; \
+if [ \"$m\" = c ]; then cp -RPp -- \"$src\" \"$d\" 2>/dev/null || { rm -rf -- \"$d\"; cp -RP -- \"$src\" \"$d\" || { rm -rf -- \"$d\"; exit 8; }; }; \
 else mv -- \"$src\" \"$d\" || exit 8; fi; \
 printf %s \"$d\"; exit 0; done; exit 4";
+
+/// Esce con 5 se la cartella `$2` sta dentro `$1` (o è `$1`), confrontando i percorsi reali (`pwd -P`: link e `..`
+/// risolti); `$1` non cartella o `$2` inesistente = 0.
+pub const NEST_SCRIPT: &str = "a=$(cd -- \"$1\" 2>/dev/null && pwd -P) || exit 0; b=$(cd -- \"$2\" 2>/dev/null && pwd -P) || exit 0; \
+case $b/ in \"$a\"/*) exit 5;; esac; exit 0";
 
 /// Tutti gli script di questo modulo (per i test delle shell).
 #[cfg(test)]
 pub const ALL_SCRIPTS: &[&str] =
-    &[HOME_SCRIPT, LIST_SCRIPT, STAT_SCRIPT, READ_SCRIPT, WRITE_SCRIPT, MKDIR_SCRIPT, RENAME_SCRIPT, KIND_SCRIPT, DELETE_SCRIPT, PLACE_SCRIPT];
+    &[HOME_SCRIPT, LIST_SCRIPT, STAT_SCRIPT, READ_SCRIPT, WRITE_SCRIPT, MKDIR_SCRIPT, RENAME_SCRIPT, KIND_SCRIPT, DELETE_SCRIPT, PLACE_SCRIPT, NEST_SCRIPT];
 
 pub type Runner<'a> = &'a dyn Fn(&str, &[&str], Option<Vec<u8>>) -> Result<ToolOutput, String>;
 
@@ -376,6 +382,16 @@ fn parent_of(p: &str) -> &str {
     }
 }
 
+/// La cartella `dir` sta dentro `src` (o è `src`) sul server, a percorsi reali?
+pub fn nested(r: Runner, src: &str, dir: &str) -> Result<bool, FsError> {
+    let out = r(NEST_SCRIPT, &[src, dir], None).map_err(|e| err("io", e))?;
+    match out.status {
+        0 => Ok(false),
+        5 => Ok(true),
+        _ => Err(script_error(&out, "controllo")),
+    }
+}
+
 fn place(r: Runner, mode: &str, from: &str, dir: &str) -> Result<String, FsError> {
     validate_path(from)?;
     validate_path(dir)?;
@@ -384,7 +400,7 @@ fn place(r: Runner, mode: &str, from: &str, dir: &str) -> Result<String, FsError
     if from == "/" {
         return Err(err("io", "percorso non valido"));
     }
-    if dir == from || dir.starts_with(&format!("{from}/")) {
+    if dir == from || dir.starts_with(&format!("{from}/")) || nested(r, &from, &dir)? {
         return Err(err("io", "una cartella non può finire dentro se stessa"));
     }
     let name = from.rsplit('/').next().unwrap_or_default();
@@ -981,5 +997,24 @@ mod tests {
         delete_many(&r, "Dev", &[p(&d, "z")], &yes).unwrap();
         assert!(seen.borrow()[2].contains("il file «z»"));
         assert!(delete_many(&r, "Dev", &[], &yes).is_err());
+    }
+
+    #[test]
+    fn nesting_is_checked_on_real_paths_not_spellings() {
+        let d = dir();
+        let r = local("/bin/sh");
+        std::fs::create_dir_all(d.path().join("src/sub")).unwrap();
+        std::fs::create_dir(d.path().join("other")).unwrap();
+        std::fs::write(d.path().join("f"), "x").unwrap();
+        symlink(d.path().join("src/sub"), d.path().join("via")).unwrap();
+        assert!(nested(&r, &p(&d, "src"), &p(&d, "via")).unwrap());
+        assert!(nested(&r, &p(&d, "src"), &p(&d, "src")).unwrap());
+        assert!(!nested(&r, &p(&d, "src"), &p(&d, "other")).unwrap());
+        assert!(!nested(&r, &p(&d, "f"), &p(&d, "other")).unwrap());
+        // «srcx» non è dentro «src»
+        std::fs::create_dir(d.path().join("srcx")).unwrap();
+        assert!(!nested(&r, &p(&d, "src"), &p(&d, "srcx")).unwrap());
+        // la copia lo rifiuta anche scritto così
+        assert!(copy_into(&r, &p(&d, "src"), &p(&d, "via")).unwrap_err().message.contains("dentro se stessa"));
     }
 }

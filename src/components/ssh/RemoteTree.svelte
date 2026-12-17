@@ -1,6 +1,6 @@
 <script lang="ts">
   import { overlay } from '../../lib/browser/overlay.svelte'
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { tooltip } from '../../lib/tooltip'
   import { errorText } from '../../lib/errors'
   import { asFsError, editKeysClaim, sshClipboardState, sshClipboardWrite, sshDelete, sshDuplicate, sshList, sshMkdir, sshPaste, sshRename, sshWrite } from '../../lib/ipc'
@@ -81,8 +81,11 @@
 
   // trasferimento finito: si rileggono le cartelle già caricate (uno spostamento toglie anche gli originali, che
   // possono stare su questo server anche se la destinazione è altrove)
+  // solo il contatore: le cartelle caricate si leggono fuori dal tracciamento (altrimenti ogni cartella aperta dopo
+  // rileggerebbe tutto)
   $effect(() => {
-    if (ssh.reloadDir) void reloadAll()
+    const n = ssh.reloadDir?.n
+    if (n !== undefined && !disabled) untrack(() => void reloadAll())
   })
 
   onMount(() => {
@@ -112,7 +115,7 @@
   // ⌘C, ⌘X e ⌘V li prende il menu «Modifica» prima della pagina: con il fuoco su una riga si chiedono al core
   let claimed: boolean | null = null
   function claim(focused: EventTarget | null) {
-    const on = focused instanceof HTMLElement && !!tree?.contains(focused) && !(focused instanceof HTMLInputElement)
+    const on = !disabled && focused instanceof HTMLElement && !!tree?.contains(focused) && !(focused instanceof HTMLInputElement)
     if (on === claimed) return
     claimed = on
     void editKeysClaim(on).catch(() => {})

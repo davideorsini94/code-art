@@ -204,4 +204,27 @@ describe('RemoteTree: operazioni come nell\'albero del progetto', () => {
     await fireEvent.focusOut(a, { relatedTarget: null })
     await waitFor(() => expect(ipc.editKeysClaim).toHaveBeenLastCalledWith(false))
   })
+
+  it('un trasferimento finito rilegge le cartelle una volta; aprire una cartella dopo non rilegge tutto', async () => {
+    const { ssh } = await import('../../lib/stores/ssh.svelte')
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    await row('src')
+    vi.mocked(ipc.sshList).mockClear()
+    ssh.reloadDir = { serverId: 's1', dir: '/home/dev', n: 1 }
+    await waitFor(() => expect(ipc.sshList).toHaveBeenCalledTimes(1))
+    vi.mocked(ipc.sshList).mockClear()
+    await fireEvent.click(await row('src'))
+    await waitFor(() => expect(ipc.sshList).toHaveBeenCalledWith('s1', '/home/dev/src'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(ipc.sshList).toHaveBeenCalledTimes(1)
+    ssh.reloadDir = null
+  })
+
+  it('con la connessione caduta non prende ⌘C ⌘X ⌘V', async () => {
+    render(RemoteTree, { serverId: 's1', root: '/home/dev', disabled: true })
+    const a = await row('a.ts')
+    await fireEvent.focusIn(a)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(ipc.editKeysClaim).not.toHaveBeenCalledWith(true)
+  })
 })

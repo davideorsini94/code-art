@@ -296,9 +296,11 @@ pub async fn ssh_servers(app: AppHandle, window: Webview) -> Result<Vec<Server>,
 pub async fn ssh_server_save(app: AppHandle, window: Webview, input: ServerInput) -> Result<Server, String> {
     let store = trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
+    let clip = app.state::<Arc<clip::RemoteClip>>().inner().clone();
     crate::projects::off_main(move || {
         save_server(&store, &Keychain, &input, &|id| {
             conns.disconnect_if_live(id);
+            clip.forget(id); // stesso id, forse un altro host: i percorsi copiati non valgono più
         })
     })
     .await
@@ -308,9 +310,11 @@ pub async fn ssh_server_save(app: AppHandle, window: Webview, input: ServerInput
 pub async fn ssh_server_delete(app: AppHandle, window: Webview, id: String) -> Result<(), String> {
     let store = trusted_store(&app, &window)?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
+    let clip = app.state::<Arc<clip::RemoteClip>>().inner().clone();
     crate::projects::off_main(move || {
         delete_server(&store, &Keychain, &id, &|id| {
             conns.disconnect_if_live(id);
+            clip.forget(id);
         })
     })
     .await
@@ -384,11 +388,22 @@ async fn remote<T: Send + 'static>(
     id: String,
     f: impl FnOnce(&Server, fs::Runner) -> Result<T, FsError> + Send + 'static,
 ) -> Result<T, FsError> {
+    remote_for(app, window, id, conn::RUN_TIMEOUT, f).await
+}
+
+/// Come `remote`, con un limite di tempo scelto (eliminazioni di cartelle grandi).
+async fn remote_for<T: Send + 'static>(
+    app: AppHandle,
+    window: Webview,
+    id: String,
+    timeout: std::time::Duration,
+    f: impl FnOnce(&Server, fs::Runner) -> Result<T, FsError> + Send + 'static,
+) -> Result<T, FsError> {
     let store = trusted_store(&app, &window).map_err(|e| FsError::new("io", e))?;
     let conns = app.state::<Arc<conn::Connections>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let server = find_server(&store, read_user_config().as_deref(), &id).map_err(|e| FsError::new("io", e))?;
-        let run = |script: &str, args: &[&str], stdin: Option<Vec<u8>>| conns.run(&server, script, args, stdin);
+        let run = |script: &str, args: &[&str], stdin: Option<Vec<u8>>| conns.run_with_timeout(&server, script, args, stdin, timeout);
         f(&server, &run)
     })
     .await
@@ -433,7 +448,7 @@ pub async fn ssh_delete(app: AppHandle, window: Webview, id: String, paths: Vec<
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let dialogs = app.clone();
     let win = window.clone();
-    remote(app, window, id, move |server, r| {
+    remote_for(app, window, id, clip::LONG, move |server, r| {
         let confirm = |message: &str| {
             let answer = dialogs
                 .dialog()

@@ -629,6 +629,9 @@ fn the_source_goes_only_after_a_clean_transfer_and_the_last_event_comes_after_it
     assert_eq!(out.state, TransferState::Done);
     let m = ev.last().unwrap().message.clone().unwrap();
     assert!(m.contains("originale") && m.contains("permesso negato"), "{m}");
+    // resta tra gli errori: l'elenco dei trasferimenti non lo nasconde da solo
+    assert_eq!(out.errors.len(), 1);
+    assert_eq!(ev.last().unwrap().errors.as_ref().unwrap().len(), 1);
 }
 
 #[test]

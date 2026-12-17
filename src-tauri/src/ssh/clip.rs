@@ -71,6 +71,14 @@ impl RemoteClip {
         Some(c)
     }
 
+    /// Il server è stato modificato o eliminato: ciò che era stato copiato da lì non vale più (stesso id, altro host).
+    pub fn forget(&self, server_id: &str) {
+        let mut st = crate::lock(&self.0);
+        if st.as_ref().is_some_and(|c| c.server_id == server_id) {
+            *st = None;
+        }
+    }
+
     /// Rimette tagliati gli elementi non spostati, se intanto gli appunti non sono cambiati.
     pub fn restore(&self, c: RemoteCopy, cb: &dyn FileClipboard) {
         let mut st = crate::lock(&self.0);
@@ -160,13 +168,33 @@ pub fn remove_remote(r: Runner, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Nessun originale contiene la cartella di destinazione (a percorsi reali, controllati sul server degli originali): lo
+/// stesso server configurato due volte sembra «un altro server», e togliere l'originale toglierebbe anche la copia.
+pub fn check_not_nested(r: Runner, sources: &[String], dir: &str) -> Result<(), FsError> {
+    for p in sources {
+        if rfs::nested(r, p, dir)? {
+            return Err(fs_err(format!("«{}»: la destinazione è dentro l'originale (stesso server?)", rfs::sanitize_display(name_of(p)))));
+        }
+    }
+    Ok(())
+}
+
+/// `remove_remote` dopo un nuovo controllo che la destinazione non stia dentro un originale.
+pub fn remove_moved(r: Runner, sources: &[String], dir: &str) -> Result<(), String> {
+    check_not_nested(r, sources, dir).map_err(|e| e.message)?;
+    remove_remote(r, sources)
+}
+
 fn fs_err(e: impl Into<String>) -> FsError {
     FsError::new("io", e)
 }
 
 // ---------- comandi ----------
 
-use super::transfer::{self, relay, with_after, Request, Transport, EVENT_GAP};
+use super::transfer::{self, relay, with_after, Request, EVENT_GAP};
+
+/// Copie, spostamenti ed eliminazioni sul server possono durare: non il limite di 60 s dei comandi brevi.
+pub const LONG: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 use crate::fs_ops::SystemClipboard;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, Webview};
@@ -215,7 +243,7 @@ pub async fn ssh_paste(
     let (clip, cut, label) = (clip.inner().clone(), cut.inner().clone(), window.label().to_string());
     let (p, store) = transfer::prepare(&app, &window, &id).map_err(fs_err)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let run = |s: &str, a: &[&str], i: Option<Vec<u8>>| p.conns.run(&p.server, s, a, i);
+        let run = |s: &str, a: &[&str], i: Option<Vec<u8>>| p.conns.run_with_timeout(&p.server, s, a, i, LONG);
         let dir = rfs::resolve(&run, &dir)?;
         let cb = SystemClipboard(app.clone());
         match plan_paste(&clip, &cb, &cut, &label, &id) {
@@ -230,13 +258,17 @@ pub async fn ssh_paste(
             }
             Paste::Other { from, paths, cut: is_cut } => {
                 let src = super::find_server(&store, super::read_user_config().as_deref(), &from).map_err(fs_err)?;
+                if is_cut {
+                    let on_src = |s: &str, a: &[&str], i: Option<Vec<u8>>| p.conns.run(&src, s, a, i);
+                    check_not_nested(&on_src, &paths, &dir)?;
+                }
                 let from_t = transfer::SshTransport { conns: p.conns.clone(), server: src };
                 let to_t = transfer::SshTransport { conns: p.conns.clone(), server: p.server.clone() };
                 let tmp = scratch(&app);
                 let tid = transfer::start_job(&app, &p.project_id, move |tid, cancel, emit| {
                     let go = |e: &dyn Fn(transfer::TransferEvent)| relay(tid, &from_t, &to_t, &paths, &dir, &tmp, cancel, e, EVENT_GAP);
                     if is_cut {
-                        let gone = || remove_remote(&|s: &str, a: &[&str], i: Option<Vec<u8>>| from_t.run(s, a, i), &paths);
+                        let gone = || remove_moved(&|s: &str, a: &[&str], i: Option<Vec<u8>>| from_t.conns.run_with_timeout(&from_t.server, s, a, i, LONG), &paths, &dir);
                         with_after(emit, &go, &gone);
                     } else {
                         go(emit);
@@ -290,7 +322,7 @@ pub fn paste_into_project(app: &AppHandle, window: &Webview, clip: &RemoteClip, 
         let tid = transfer::start_job(app, &p.project_id, move |tid, cancel, emit| {
             let go = |e: &dyn Fn(transfer::TransferEvent)| transfer::execute(tid, &req, &t, cancel, e, EVENT_GAP);
             if c.cut {
-                let gone = || remove_remote(&|s: &str, a: &[&str], i: Option<Vec<u8>>| t.run(s, a, i), &c.paths);
+                let gone = || remove_remote(&|s: &str, a: &[&str], i: Option<Vec<u8>>| t.conns.run_with_timeout(&t.server, s, a, i, LONG), &c.paths);
                 with_after(emit, &go, &gone);
             } else {
                 go(emit);
@@ -303,11 +335,14 @@ pub fn paste_into_project(app: &AppHandle, window: &Webview, clip: &RemoteClip, 
 /// Copia ogni elemento accanto all'originale, sul server.
 #[tauri::command]
 pub async fn ssh_duplicate(app: AppHandle, window: Webview, id: String, paths: Vec<String>) -> Result<PlaceResult, FsError> {
-    super::remote(app, window, id, move |_, r| {
-        let resolved = paths.iter().map(|p| rfs::resolve(r, p)).collect::<Result<Vec<_>, _>>()?;
-        Ok(duplicate_all(r, &resolved))
+    let (p, _) = transfer::prepare(&app, &window, &id).map_err(fs_err)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = |s: &str, a: &[&str], i: Option<Vec<u8>>| p.conns.run_with_timeout(&p.server, s, a, i, LONG);
+        let resolved = paths.iter().map(|x| rfs::resolve(&r, x)).collect::<Result<Vec<_>, _>>()?;
+        Ok(duplicate_all(&r, &resolved))
     })
     .await
+    .map_err(|e| fs_err(e.to_string()))?
 }
 
 #[cfg(test)]

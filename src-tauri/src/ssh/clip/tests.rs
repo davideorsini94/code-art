@@ -130,3 +130,32 @@ fn removing_sources_after_a_move_stops_at_the_root_and_home() {
     assert!(remove_remote(&sh, &["/".into()]).is_err());
     assert!(remove_remote(&sh, &["/a/../b".into()]).is_err());
 }
+
+#[test]
+fn a_move_never_removes_a_source_that_contains_the_destination() {
+    // lo stesso server configurato due volte: la destinazione «altrove» è dentro l'originale
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("a/sub/a")).unwrap();
+    std::fs::write(root.join("a/sub/a/copia"), "x").unwrap();
+    let src = root.join("a").to_string_lossy().into_owned();
+    let dest = root.join("a/sub").to_string_lossy().into_owned();
+    assert!(check_not_nested(&sh, std::slice::from_ref(&src), &dest).is_err());
+    assert!(remove_moved(&sh, std::slice::from_ref(&src), &dest).is_err());
+    assert!(root.join("a/sub/a/copia").exists());
+    // destinazione davvero altrove: tolto
+    std::fs::create_dir(root.join("b")).unwrap();
+    check_not_nested(&sh, std::slice::from_ref(&src), &root.join("b").to_string_lossy()).unwrap();
+    remove_moved(&sh, &[src], &root.join("b").to_string_lossy()).unwrap();
+    assert!(!root.join("a").exists());
+}
+
+#[test]
+fn editing_or_deleting_a_server_forgets_what_was_copied_from_it() {
+    let (cb, clip) = (Fake::default(), RemoteClip::default());
+    clip.write(&cb, LABEL, "s1", paths(&["/srv/a"]), true).unwrap();
+    clip.forget("s2");
+    assert!(clip.current(&cb, LABEL).is_some());
+    clip.forget("s1");
+    assert!(clip.current(&cb, LABEL).is_none());
+}
