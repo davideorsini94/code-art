@@ -108,6 +108,7 @@
             <span class="label">{s.name}</span>
             {#if s.source === 'config'}<span class="tag">da ssh config</span>{/if}
           </button>
+          <div class="acts">
           {#if st === 'connected'}
             <button class="act" use:tooltip={'Chiude la connessione'} onclick={() => void ssh.disconnect(s.id)}>Disconnetti</button>
           {:else if st === 'connecting'}
@@ -119,6 +120,7 @@
           {#if s.source === 'saved'}
             <button class="act" aria-label="Elimina {s.name}" use:tooltip={'Rimuove il server dall\'elenco'} onclick={() => void removeServer(s)}><Icon name="x" size={12} /></button>
           {/if}
+          </div>
         </div>
         {#if msg && st === 'error'}<p class="err">{msg}</p>{/if}
         {#if roots[s.id] && (st === 'connected' || ssh.states[s.id])}
@@ -143,11 +145,19 @@
   .title { font-weight: 650; }
   .list { list-style: none; margin: 0; padding: 0 4px; }
   .empty { margin: 0; padding: 16px; color: var(--faint); text-align: center; }
-  .srv { display: flex; align-items: center; gap: 4px; padding: 2px 4px; }
-  .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; background: none; border: 0; color: var(--txt); font: inherit; text-align: left; cursor: pointer; padding: 4px 4px; border-radius: 6px; }
+  /* pannello stretto: i pulsanti vanno sotto, a destra, invece di coprire nome ed etichetta */
+  .srv { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 4px; }
+  .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+  .list { container-type: inline-size; }
+  /* stretto: nome ed etichetta su tutta la riga, i pulsanti sempre sotto (righe tutte uguali) */
+  @container (max-width: 360px) {
+    .srv .name { flex-basis: 100%; }
+    .srv { padding-bottom: 6px; }
+  }
+  .name { flex: 1 1 130px; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 7px; background: none; border: 0; color: var(--txt); font: inherit; text-align: left; cursor: pointer; padding: 4px 4px; border-radius: 6px; }
   .name:hover { background: var(--glass); }
-  .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--edge-soft); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+  .label { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; color: var(--faint); border: 1px solid var(--edge-soft); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); opacity: 0.5; }
   .dot.connected { background: var(--work); opacity: 1; box-shadow: 0 0 8px var(--work); }
   .dot.connecting { background: var(--wait); opacity: 1; animation: pulse 1.2s ease-in-out infinite; }
