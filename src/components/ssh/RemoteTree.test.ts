@@ -20,6 +20,11 @@ vi.mock('../../lib/ipc', () => ({
   sshRename: vi.fn(),
   sshDelete: vi.fn(),
   sshDownload: vi.fn(),
+  sshClipboardWrite: vi.fn(async () => {}),
+  sshClipboardState: vi.fn(async () => ({ serverId: null, paths: [], cut: false, files: false })),
+  sshPaste: vi.fn(async () => ({ items: [], error: null })),
+  sshDuplicate: vi.fn(async () => ({ items: [], error: null })),
+  editKeysClaim: vi.fn(async () => {}),
   asFsError: (e: unknown) => (e && typeof e === 'object' && 'code' in e ? e : { code: 'io', message: String(e) }),
 }))
 vi.mock('../../lib/stores/project.svelte', () => ({ projectStore: { project: { id: 'p1', folders: ['/Users/dev/app'] } } }))
@@ -114,5 +119,89 @@ describe('RemoteTree', () => {
     await fireEvent.contextMenu(screen.getByText('a.ts').closest('[role="treeitem"]')!)
     await fireEvent.click(await screen.findByText('Elimina'))
     await waitFor(() => expect(editorMock.markRemoteRemoved).toHaveBeenCalledWith('s1', '/home/dev/a.ts'))
+  })
+})
+
+describe('RemoteTree: operazioni come nell\'albero del progetto', () => {
+  const row = async (name: string) => (await screen.findByText(name)).closest('[role="treeitem"]') as HTMLElement
+  const key = (el: HTMLElement, init: KeyboardEventInit) => fireEvent.keyDown(el, init)
+
+  it('⌘clic seleziona più righe; «Copia» le mette negli appunti remoti', async () => {
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    const src = await row('src')
+    await fireEvent.click(src)
+    await fireEvent.click(await row('a.ts'), { metaKey: true })
+    expect(src.getAttribute('aria-selected')).toBe('true')
+    await fireEvent.contextMenu(await row('a.ts'))
+    await fireEvent.click(await screen.findByText('Copia'))
+    expect(ipc.sshClipboardWrite).toHaveBeenCalledWith('s1', ['/home/dev/src', '/home/dev/a.ts'], false)
+  })
+
+  it('⌘X taglia la riga con il fuoco e la sbiadisce', async () => {
+    vi.mocked(ipc.sshClipboardState).mockResolvedValue({ serverId: 's1', paths: ['/home/dev/a.ts'], cut: true, files: false })
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    const a = await row('a.ts')
+    a.focus()
+    await key(a, { key: 'x', code: 'KeyX', metaKey: true })
+    expect(ipc.sshClipboardWrite).toHaveBeenCalledWith('s1', ['/home/dev/a.ts'], true)
+    await waitFor(() => expect(a.classList.contains('cut')).toBe(true))
+    vi.mocked(ipc.sshClipboardState).mockResolvedValue({ serverId: null, paths: [], cut: false, files: false })
+  })
+
+  it('⌘V incolla nella cartella (o in quella del file) e seleziona ciò che è arrivato', async () => {
+    vi.mocked(ipc.sshPaste).mockResolvedValueOnce({ items: [{ from: '/x/b.ts', to: '/home/dev/src/b.ts', moved: false }], error: null })
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    const src = await row('src')
+    src.focus()
+    await key(src, { key: 'v', code: 'KeyV', metaKey: true })
+    expect(ipc.sshPaste).toHaveBeenCalledWith('s1', '/home/dev/src')
+    await waitFor(() => expect(ipc.sshList).toHaveBeenCalledWith('s1', '/home/dev/src'))
+    const a = await row('a.ts')
+    a.focus()
+    await key(a, { key: 'v', code: 'KeyV', metaKey: true })
+    expect(ipc.sshPaste).toHaveBeenLastCalledWith('s1', '/home/dev')
+  })
+
+  it('⌘D duplica, ⌥⌘C copia il percorso, F2 rinomina', async () => {
+    const write = vi.fn(async () => {})
+    Object.assign(navigator, { clipboard: { writeText: write } })
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    const a = await row('a.ts')
+    a.focus()
+    await key(a, { key: 'd', code: 'KeyD', metaKey: true })
+    expect(ipc.sshDuplicate).toHaveBeenCalledWith('s1', ['/home/dev/a.ts'])
+    await key(a, { key: 'ç', code: 'KeyC', metaKey: true, altKey: true })
+    expect(write).toHaveBeenCalledWith('/home/dev/a.ts')
+    await key(a, { key: 'F2' })
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('a.ts')
+  })
+
+  it('⌘⌫ elimina tutta la selezione con una sola richiesta (la conferma è del core)', async () => {
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    await fireEvent.click(await row('src'))
+    const a = await row('a.ts')
+    await fireEvent.click(a, { shiftKey: true })
+    a.focus()
+    await key(a, { key: 'Backspace', metaKey: true })
+    expect(ipc.sshDelete).toHaveBeenCalledTimes(1)
+    expect(ipc.sshDelete).toHaveBeenCalledWith('s1', ['/home/dev/src', '/home/dev/a.ts'])
+    await waitFor(() => expect(editorMock.markRemoteRemoved).toHaveBeenCalledTimes(2))
+  })
+
+  it('la radice non si taglia né si elimina; «Incolla» è spento se non c\'è niente da incollare', async () => {
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    await fireEvent.contextMenu(await row('/home/dev'))
+    expect(screen.queryByText('Taglia')).toBeNull()
+    expect(screen.queryByText('Elimina')).toBeNull()
+    await waitFor(() => expect(screen.getByText('Incolla').closest('button')!.getAttribute('aria-disabled')).toBe('true'))
+  })
+
+  it('con il fuoco su una riga chiede al core ⌘C ⌘X ⌘V (il menu «Modifica» li prenderebbe)', async () => {
+    render(RemoteTree, { serverId: 's1', root: '/home/dev' })
+    const a = await row('a.ts')
+    await fireEvent.focusIn(a)
+    await waitFor(() => expect(ipc.editKeysClaim).toHaveBeenLastCalledWith(true))
+    await fireEvent.focusOut(a, { relatedTarget: null })
+    await waitFor(() => expect(ipc.editKeysClaim).toHaveBeenLastCalledWith(false))
   })
 })

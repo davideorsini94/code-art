@@ -79,7 +79,9 @@ export class SshStore {
   }
 
   private finished(t: TransferView) {
-    if (t.dest?.remote) this.reloadDir = { serverId: t.dest.serverId, dir: t.dest.dir, n: (this.reloadDir?.n ?? 0) + 1 }
+    // la destinazione e, dopo uno spostamento, le cartelle da cui gli originali sono stati tolti (anche su un altro
+    // server): ogni albero del server rilegge ciò che ha caricato
+    if (t.dest) this.reloadDir = { serverId: t.dest.serverId, dir: t.dest.dir, n: (this.reloadDir?.n ?? 0) + 1 }
     if (t.state === 'error' || t.errors?.length) return // con errori resta finché non lo si chiude
     clearTimeout(this.hideTimers.get(t.transferId))
     this.hideTimers.set(t.transferId, setTimeout(() => this.dismiss(t.transferId), HIDE_AFTER_MS))
@@ -120,7 +122,8 @@ export class SshStore {
     }
   }
 
-  private track(id: string, dest: NonNullable<TransferView['dest']>) {
+  /** Segue un trasferimento avviato altrove (incolla): a fine lavoro si ricarica la destinazione. */
+  track(id: string, dest: NonNullable<TransferView['dest']>) {
     const t = this.transfers.find((x) => x.transferId === id)
     if (t) {
       t.dest = dest // l'evento è arrivato prima della risposta

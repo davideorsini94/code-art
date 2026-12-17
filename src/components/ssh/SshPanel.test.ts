@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/events', () => ({ listenSshState: vi.fn(async () => () => {}) }))
 vi.mock('../../lib/ipc', () => ({
+  editKeysClaim: vi.fn(async () => {}),
+  sshClipboardState: vi.fn(async () => ({ serverId: null, paths: [], cut: false, files: false })),
   sshServers: vi.fn(),
   sshStates: vi.fn(async () => []),
   sshServerSave: vi.fn(),
@@ -167,7 +169,7 @@ describe('RemoteTree', () => {
 
     await fireEvent.contextMenu(item('a b'))
     await fireEvent.click(screen.getByText('Elimina'))
-    await waitFor(() => expect(ipc.sshDelete).toHaveBeenCalledWith('a', '/home/dev/a b'))
+    await waitFor(() => expect(ipc.sshDelete).toHaveBeenCalledWith('a', ['/home/dev/a b']))
 
     await fireEvent.contextMenu(item('a b'))
     await fireEvent.click(screen.getByText('Scarica nel progetto…'))

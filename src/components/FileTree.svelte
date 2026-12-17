@@ -4,11 +4,11 @@
   import { listenProject } from '../lib/events'
   import { PATH_DRAG_TYPE, relativeToFolders } from '../lib/conv/paths'
   import { tooltip } from '../lib/tooltip'
+  import { ssh } from '../lib/stores/ssh.svelte'
   import { projectStore } from '../lib/stores/project.svelte'
   import { editor } from '../lib/stores/editor.svelte'
   import { terminals } from '../lib/stores/terminals.svelte'
   import { LOCAL_DRAG, REMOTE_DRAG } from '../lib/drag'
-  import { ssh } from '../lib/stores/ssh.svelte'
   import { git } from '../lib/stores/git.svelte'
   import { gitTargets, nameOf, parentOf, rangeBetween, stemLength, topmost, visibleRows } from '../lib/filetree'
   import { asFsError, editKeysClaim, fsClipboardState, fsClipboardWrite, fsCreate, fsDuplicate, fsList, fsPaste, fsRename, fsReveal, fsTrash } from '../lib/ipc'
@@ -210,17 +210,22 @@
     await focusRow(r.items[0].to)
   }
 
-  async function place(label: string, op: () => Promise<FsPlaceResult>) {
+  async function place(label: string, op: () => Promise<FsPlaceResult>, dir?: string) {
     if (readOnly || busy) return
     busy = label
     let r: FsPlaceResult | undefined
     await run(async () => (r = await op()))
     busy = null
+    // elementi di un server: lo scaricamento si segue nell'elenco dei trasferimenti
+    if (r?.transfer && dir) ssh.track(r.transfer, { serverId: '', dir, remote: false })
     if (r) await placed(r)
     await refreshClip()
   }
 
-  const paste = (e: DirEntry) => place('Incollo…', () => fsPaste(e.isDir ? e.path : parentOf(e.path)))
+  function paste(e: DirEntry) {
+    const dir = e.isDir ? e.path : parentOf(e.path)
+    return place('Incollo…', () => fsPaste(dir), dir)
+  }
 
   function duplicate() {
     const paths = movable()

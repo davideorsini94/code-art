@@ -21,7 +21,7 @@ vi.mock('../lib/ipc', () => ({
 const project = vi.hoisted(() => ({ project: { id: 'p1', name: 'app', folders: ['/Users/dev/app'] }, untrusted: [] as string[] }))
 vi.mock('../lib/stores/project.svelte', () => ({ projectStore: project }))
 vi.mock('../lib/stores/terminals.svelte', () => ({ terminals: { open: vi.fn() } }))
-vi.mock('../lib/stores/ssh.svelte', () => ({ ssh: {} }))
+vi.mock('../lib/stores/ssh.svelte', () => ({ ssh: { track: () => {} } }))
 const editor = vi.hoisted(() => ({ active: null, open: vi.fn(), repath: vi.fn(), closeUnder: vi.fn() }))
 vi.mock('../lib/stores/editor.svelte', () => ({ editor }))
 const git = vi.hoisted(() => ({ status: {} as Record<string, unknown>, busy: null, error: null as string | null, ensure: vi.fn(async () => {}), refresh: vi.fn(async () => {}), revert: vi.fn(async () => true as boolean | undefined), openDiff: vi.fn() }))
@@ -129,6 +129,18 @@ describe('FileTree: taglia, copia, incolla, duplica', () => {
     await waitFor(() => expect(editor.repath).toHaveBeenCalledWith(`${R}/a.ts`, `${R}/src/a.ts`))
     expect(ipc.fsPaste).toHaveBeenCalledWith(`${R}/src`)
     await waitFor(() => screen.getByText('«b.ts»: già in uso'))
+  })
+
+  it('elementi di un server negli appunti: «Incolla» avvia lo scaricamento e lo segue tra i trasferimenti', async () => {
+    const { ssh } = await import('../lib/stores/ssh.svelte')
+    const track = vi.spyOn(ssh, 'track').mockImplementation(() => {})
+    await show()
+    await fireEvent.click(row('src'))
+    row('src').focus()
+    vi.mocked(ipc.fsPaste).mockResolvedValueOnce({ items: [], error: null, transfer: 't7' })
+    await key('v', { metaKey: true })
+    await waitFor(() => expect(track).toHaveBeenCalledWith('t7', { serverId: '', dir: `${R}/src`, remote: false }))
+    track.mockRestore()
   })
 
   it('le scorciatoie non scattano mentre si scrive un nome', async () => {
