@@ -31,3 +31,16 @@ it('the Database panel is not loaded until its view is shown', async () => {
   render(SidebarView)
   await vi.waitFor(() => expect(dbLoaded.n).toBe(1))
 })
+
+it('i limiti d\'utilizzo restano in fondo alla colonna qualunque vista sia aperta', async () => {
+  const { sidebar } = await import('../lib/stores/sidebar.svelte')
+  const { usage } = await import('../lib/stores/usage.svelte')
+  usage.windows = [{ name: 'seven_day', utilization: 0.9, resetsAt: null, status: 'allowed' }]
+  for (const view of ['files', 'search', 'db']) {
+    sidebar.view = view as never
+    render(SidebarView)
+    expect(screen.getByRole('group', { name: 'Limiti di utilizzo' }).textContent).toContain('90%')
+    cleanup()
+  }
+  usage.windows = []
+})

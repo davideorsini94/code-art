@@ -5,7 +5,6 @@
   import { conversations } from '../lib/stores/conversations.svelte'
   import { windowRange, WINDOW_THRESHOLD } from '../lib/conv/order'
   import ConvCard from './ConvCard.svelte'
-  import UsageFooter from './UsageFooter.svelte'
   import { tooltip } from '../lib/tooltip'
   import { projectStore } from '../lib/stores/project.svelte'
   import { UNTRUSTED_HINT } from '../lib/conv/labels'
@@ -80,7 +79,6 @@
       {/each}
     {/if}
   </div>
-  <UsageFooter sessionId={conversations.activeId} />
 </div>
 
 {#snippet card(c: import('../lib/types').Conversation)}
