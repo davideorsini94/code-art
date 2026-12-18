@@ -5,6 +5,7 @@
   import { relativeTime } from '../lib/conv/time'
   import { tooltip } from '../lib/tooltip'
   import { STATUS_TIP, convTitle } from '../lib/conv/labels'
+  import { contextLevel, contextPct } from '../lib/conv/context'
 
   type Props = {
     conv: Conversation
@@ -23,6 +24,8 @@
   const LABEL = { waiting: 'aspetta te', working: 'al lavoro', idle: '' } as const
   const label = $derived(LABEL[conv.status])
   const statusTip = $derived(STATUS_TIP[conv.status])
+  const ctx = $derived(contextPct(conv.contextUsedPct))
+  const ctxLevel = $derived(ctx == null ? null : contextLevel(ctx))
 
   let draft = $state('')
   let finished = false
@@ -53,6 +56,7 @@
 <div
   class="conv"
   class:on={active}
+  class:has-ctx={ctx != null}
   role="button"
   tabindex="0"
   use:tooltip={convTitle(conv.title)}
@@ -67,6 +71,7 @@
   }}
   {oncontextmenu}
 >
+  {#if ctx != null}<span class="ctx {ctxLevel}" style:width="{ctx}%" aria-hidden="true"></span>{/if}
   <div class="t">
     <span class="dot {conv.status}" class:pulse={conv.status === 'working'} data-testid="dot" aria-hidden="true" use:tooltip={statusTip}></span>
     {#if renaming}
@@ -90,6 +95,9 @@
     {#if conv.titleLocked}
       <button class="lock" use:tooltip={'Titolo bloccato: clic per sbloccare'} aria-label="Sblocca il titolo" onclick={(e) => { e.stopPropagation(); onunlock?.() }}>🔒</button>
     {/if}
+    {#if ctx != null}
+      <span class="pct {ctxLevel}" use:tooltip={`Contesto usato: ${ctx}%`} aria-label="Contesto usato: {ctx}%">{ctx}%</span>
+    {/if}
     {#if conv.maybeOpenElsewhere}
       <span class="else" use:tooltip={'Forse aperta in un altro programma'} aria-label="Forse aperta in un altro programma"><Icon name="elsewhere" size={13} /></span>
     {/if}
@@ -108,6 +116,7 @@
 
 <style>
   .conv {
+    position: relative;
     padding: 10px 11px; border-radius: 12px; border: 1px solid transparent; cursor: default;
     height: 100%; box-sizing: border-box; overflow: hidden; outline: none;
     transition: background var(--dur), border-color var(--dur);
@@ -118,6 +127,18 @@
     background: var(--glass2); border-color: var(--edge);
     box-shadow: var(--panel-shadow);
   }
+  /* riempimento fino al contesto usato; il contenuto sta sopra */
+  .ctx { position: absolute; inset: 0 auto 0 0; pointer-events: none; transition: width var(--dur); }
+  .ctx.ok { background: var(--work-soft); }
+  .ctx.mid { background: var(--wait-mid); }
+  .ctx.hi { background: var(--err-mid); }
+  .conv > :not(.ctx) { position: relative; }
+  /* il riempimento ha bisogno del contorno della scheda, anche quando non è quella aperta */
+  .conv.has-ctx:not(.on) { border-color: var(--edge-soft); }
+  .pct { flex: none; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pct.ok { color: var(--work); }
+  .pct.mid { color: var(--wait); }
+  .pct.hi { color: var(--err); }
   .t { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 13px; min-width: 0; }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }

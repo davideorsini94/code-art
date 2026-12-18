@@ -109,4 +109,20 @@ describe('ConvCard', () => {
     await rerender({ conv: { ...base, title: 'Titolo rigenerato', summary: 'Altro riassunto', lastActivity: now }, now, renaming: true })
     expect((screen.getByLabelText('Titolo della conversazione') as HTMLInputElement).value).toBe('Sto scrivendo')
   })
+
+  it('contesto usato: percentuale a destra del titolo e scheda riempita fino a lì, del colore della soglia', () => {
+    const { container } = render(ConvCard, { conv: { ...base, contextUsedPct: 62.4 }, now })
+    const pct = screen.getByLabelText('Contesto usato: 62%')
+    expect(pct.textContent).toBe('62%')
+    const fill = container.querySelector('.ctx') as HTMLElement
+    expect(fill.style.width).toBe('62%')
+    expect(fill.classList.contains('mid')).toBe(true)
+    expect(pct.classList.contains('mid')).toBe(true)
+  })
+
+  it('senza dato sul contesto: niente riempimento né percentuale', () => {
+    const { container } = render(ConvCard, { conv: base, now })
+    expect(container.querySelector('.ctx')).toBeNull()
+    expect(screen.queryByLabelText(/Contesto usato/)).toBeNull()
+  })
 })
