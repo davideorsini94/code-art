@@ -99,6 +99,7 @@
             <span class="label">{c.name}</span>
             {#if c.acceptInvalidCerts}<span class="tag warn" use:tooltip={'Accetta certificati non validi'}>cert.</span>{/if}
           </button>
+          <div class="acts">
           {#if st === 'connected'}
             <button class="act" use:tooltip={'Chiude la connessione'} onclick={() => void db.disconnect(c.id)}>Disconnetti</button>
           {:else if st === 'connecting'}
@@ -108,6 +109,7 @@
           {/if}
           <button class="act" aria-label="Modifica {c.name}" use:tooltip={'Modifica la connessione'} onclick={() => (form = { connection: c })}>Modifica</button>
           <button class="act" aria-label="Elimina {c.name}" use:tooltip={'Rimuove la connessione dall\'elenco'} onclick={() => void removeConnection(c)}><Icon name="x" size={12} /></button>
+          </div>
         </div>
         {#if msg && st === 'error'}<p class="err">{msg}</p>{/if}
         {#if openIds[c.id]}
@@ -133,11 +135,18 @@
   .title { font-weight: 650; }
   .list { list-style: none; margin: 0; padding: 0 4px; }
   .empty { margin: 0; padding: 16px; color: var(--faint); text-align: center; }
-  .srv { display: flex; align-items: center; gap: 4px; padding: 2px 4px; }
-  .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; background: none; border: 0; color: var(--txt); font: inherit; text-align: left; cursor: pointer; padding: 4px 4px; border-radius: 6px; }
+  /* colonna stretta: i pulsanti vanno sotto, a destra, invece di coprire nome ed etichetta (come in SshPanel) */
+  .srv { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 4px; }
+  .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+  .list { container-type: inline-size; }
+  @container (max-width: 360px) {
+    .srv .name { flex-basis: 100%; }
+    .srv { padding-bottom: 6px; }
+  }
+  .name { flex: 1 1 130px; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 7px; background: none; border: 0; color: var(--txt); font: inherit; text-align: left; cursor: pointer; padding: 4px 4px; border-radius: 6px; }
   .name:hover { background: var(--glass); }
-  .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--edge-soft); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+  .label { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; color: var(--faint); border: 1px solid var(--edge-soft); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
   .tag.warn { color: var(--wait); border-color: var(--wait); background: var(--wait-soft); }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); opacity: 0.5; }
   .dot.connected { background: var(--work); opacity: 1; box-shadow: 0 0 8px var(--work); }
