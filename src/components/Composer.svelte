@@ -5,8 +5,6 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import UsageLine from './UsageLine.svelte'
-  import LimitsChip from './LimitsChip.svelte'
   import { onDestroy, tick } from 'svelte'
   import { chat } from '../lib/stores/chat.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
@@ -44,7 +42,6 @@
   const modes = $derived(MODES.some(([m]) => m === conv.permissionMode) ? MODES : [...MODES, [conv.permissionMode, conv.permissionMode] as [string, string]])
   const effort = $derived(conv.effort ?? '')
   const effortLabel = $derived(EFFORTS.find(([e]) => e === effort)?.[1] ?? 'predefinito')
-  const pct = $derived(conv.contextUsedPct == null ? null : Math.max(0, Math.min(100, Math.round(conv.contextUsedPct))))
 
   // un compositore per conversazione (ConvPane lo monta dentro `{#key}`): la bozza si legge una volta
   // svelte-ignore state_referenced_locally
@@ -301,8 +298,6 @@
           : 'Scrivi un messaggio per inviare',
   )
   const modeLabel = $derived(modes.find(([m]) => m === conv.permissionMode)?.[1] ?? conv.permissionMode)
-  const R = 8
-  const C = 2 * Math.PI * R
 </script>
 
 <div class="composer" role="group" aria-label="Rispondi a Claude" {ondragover} {ondrop}>
@@ -384,20 +379,8 @@
         {#each EFFORTS as [e, label] (e)}<option value={e}>Thinking: {label}</option>{/each}
       </select>
     </label>
-    <!-- limiti di utilizzo sulla stessa riga delle pillole; con la colonna troppo stretta vanno a capo (con quello che
-         li segue), senza tagliarsi -->
-    <span class="usage-slot"><UsageLine /></span>
-    <LimitsChip sessionId={conv.sessionId} />
+    <!-- limiti d'utilizzo e contesto stanno nella colonna delle conversazioni (`UsageFooter`, `ConvCard`) -->
     <span class="grow"></span>
-    {#if pct !== null}
-      <span class="ring" use:tooltip={`Contesto usato: ${pct}%`} role="img" aria-label="Contesto usato: {pct}%">
-        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-          <circle cx="11" cy="11" r={R} class="bg" />
-          <circle cx="11" cy="11" r={R} class="fg" class:hot={pct >= 85} stroke-dasharray={C} stroke-dashoffset={C * (1 - pct / 100)} transform="rotate(-90 11 11)" />
-        </svg>
-        <span>{pct}%</span>
-      </span>
-    {/if}
     {#if working}
       <button type="button" class="btn stop" use:tooltip={{ text: 'Interrompi', shortcut: 'Esc' }} onclick={interrupt}>Interrompi</button>
     {/if}
@@ -420,8 +403,6 @@
   .thumbs img { display: block; height: 52px; max-width: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--edge-soft); }
   .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; line-height: 14px; padding: 0; border-radius: 50%; border: 1px solid var(--edge-soft); background: var(--surface-2); color: var(--txt); cursor: pointer; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; row-gap: 6px; }
-  .usage-slot { flex: none; display: flex; padding: 0 2px 0 8px; }
-  .usage-slot:empty { display: none; }
   .grow { flex: 1; }
   .chip { display: inline-flex; border: 1px solid var(--edge-soft); border-radius: 999px; background: var(--well); color: var(--dim); font-size: 11.5px; }
   .chip select { appearance: none; background: none; border: 0; outline: 0; color: inherit; font: inherit; padding: 3px 10px; cursor: pointer; max-width: 180px; }
@@ -429,10 +410,6 @@
   .chip:focus-within { border-color: var(--accent); }
   .chip.bypass { color: var(--wait); border-color: var(--wait); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ring { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-  .ring .bg { fill: none; stroke: var(--edge-soft); stroke-width: 3; }
-  .ring .fg { fill: none; stroke: var(--work); stroke-width: 3; stroke-linecap: round; }
-  .ring .fg.hot { stroke: var(--wait); }
   .btn { padding: 5px 14px; border-radius: 10px; border: 1px solid var(--edge-soft); background: var(--glass); color: var(--txt); font: inherit; font-size: 12px; cursor: pointer; }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   /* un pulsante disabilitato non riceve eventi del puntatore: il suggerimento sta sul contenitore */

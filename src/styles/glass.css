@@ -39,6 +39,7 @@
   --accent-soft: rgba(143, 168, 255, 0.16);
   --accent-line: rgba(143, 168, 255, 0.3);
   --work: #5ee0c1;
+  --work-soft: rgba(94, 224, 193, 0.12); /* contesto usato sotto il 50% (schede delle chat) */
   --wait: #ffb454;
   --wait-soft: rgba(255, 180, 84, 0.1);
   --wait-mid: rgba(255, 180, 84, 0.18);
@@ -47,6 +48,7 @@
   --done: #7d8aa6;
   --err: #ff8f8f;
   --err-soft: rgba(255, 143, 143, 0.1);
+  --err-mid: rgba(255, 143, 143, 0.17);
 
   --radius: 14px;
   --dur: 200ms;

@@ -4,7 +4,9 @@
   import { level, resetIn, usedPct, windowLabel } from '../lib/conv/usage'
   import { tooltip } from '../lib/tooltip'
 
-  /** Limiti d'uso dell'account in fondo al pannello: percentuale usata per finestra e tempo al ripristino. */
+  /** Limiti d'uso dell'account: percentuale usata per finestra e tempo al ripristino. `stacked` = una finestra per
+   *  riga, con la barra che prende la larghezza (fondo della colonna delle conversazioni). */
+  let { stacked = false }: { stacked?: boolean } = $props()
   let now = $state(Date.now())
   onMount(() => {
     const t = setInterval(() => (now = Date.now()), 30_000)
@@ -24,7 +26,7 @@
 </script>
 
 {#if rows.length}
-  <div class="usage" role="group" aria-label="Limiti di utilizzo">
+  <div class="usage" class:stacked role="group" aria-label="Limiti di utilizzo">
     {#each rows as r (r.name)}
       <span class="w {r.level}" use:tooltip={tip(r)} aria-label={tip(r)}>
         <span class="name">{r.label}</span>
@@ -39,6 +41,10 @@
 {/if}
 
 <style>
+  .usage.stacked { flex-direction: column; align-items: stretch; row-gap: 5px; }
+  .stacked .w { display: grid; grid-template-columns: 62px minmax(0, 1fr) 34px auto; }
+  .stacked .bar { width: auto; }
+  .stacked .pct { text-align: right; }
   .usage { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; font-size: 11px; color: var(--faint); white-space: nowrap; }
   .w { display: inline-flex; align-items: center; gap: 6px; }
   .name { color: var(--dim); }

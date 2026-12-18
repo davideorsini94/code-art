@@ -196,12 +196,13 @@ describe('Composer', () => {
     expect(ipc.convSetModel).toHaveBeenCalledWith('sh', 'fable')
   })
 
-  it('shows the context ring only when known', () => {
-    render(Composer, { conv: base })
-    expect(screen.queryByRole('img', { name: /Contesto usato/ })).toBeNull()
-    cleanup()
+  it('la riga del compositore non mostra più contesto né limiti d\'utilizzo (stanno nella colonna delle conversazioni)', async () => {
+    const { usage } = await import('../lib/stores/usage.svelte')
+    usage.windows = [{ name: 'five_hour', utilization: 0.1, resetsAt: null, status: 'allowed' }]
     render(Composer, { conv: { ...base, contextUsedPct: 42.4 } })
-    expect(screen.getByRole('img', { name: 'Contesto usato: 42%' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: /Contesto usato/ })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Limiti di utilizzo' })).toBeNull()
+    usage.windows = []
   })
 
   it('restores the draft for the conversation', () => {
