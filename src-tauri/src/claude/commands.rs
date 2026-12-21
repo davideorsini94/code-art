@@ -111,6 +111,13 @@ pub async fn conv_set_model(app: AppHandle, window: Webview, session_id: String,
     with_engine(app, window, move |e, pid| e.set_model(pid, &session_id, &model)).await
 }
 
+/// Accende o spegne Remote Control della conversazione; restituisce l'id della richiesta (la risposta con il link
+/// arriva come `controlResponse`), nessuno se era già spenta senza processo.
+#[tauri::command]
+pub async fn conv_remote_control(app: AppHandle, window: Webview, session_id: String, enabled: bool) -> Result<Option<String>> {
+    with_engine(app, window, move |e, pid| e.remote_control(pid, &session_id, enabled)).await
+}
+
 #[tauri::command]
 pub async fn conv_set_effort(app: AppHandle, window: Webview, session_id: String, effort: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.set_effort(pid, &session_id, &effort)).await

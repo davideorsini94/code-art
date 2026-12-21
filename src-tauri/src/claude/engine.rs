@@ -613,6 +613,27 @@ impl Engine {
         self.control(session_id, json!({"subtype": "set_model", "model": model}))
     }
 
+    /// Remote Control della conversazione (richiesta `remote_control` della CLI, non documentata: vedi
+    /// docs/claude-protocol.md). Per accenderlo avvia il processo se serve; per spegnerlo no (senza processo è già
+    /// spento). Restituisce l'id della richiesta: la risposta (`ControlResponse`, con `session_url` o l'errore) arriva
+    /// alla pagina come ogni altra.
+    pub fn remote_control(&self, project_id: &str, session_id: &str, enabled: bool) -> Result<Option<String>> {
+        let conv = if enabled {
+            // rende la conversazione raggiungibile da claude.ai: solo in un progetto fidato (anche a processo vivo)
+            crate::trust::ensure_project_trusted(&self.0.store, project_id)?;
+            self.ensure_running(project_id, session_id)?
+        } else {
+            self.owned_conv(project_id, session_id)?;
+            match self.live(session_id) {
+                Some(c) => c,
+                None => return Ok(None),
+            }
+        };
+        let req_id = lock(&conv.rt).request_id();
+        write_line(&conv, &json!({"type": "control_request", "request_id": req_id, "request": {"subtype": "remote_control", "enabled": enabled}}))?;
+        Ok(Some(req_id))
+    }
+
     /// Livello di thinking: salvato (vale ai prossimi avvii con `--effort`) e applicato subito al processo vivo
     /// (`apply_flag_settings`, vale dal turno successivo).
     pub fn set_effort(&self, project_id: &str, session_id: &str, effort: &str) -> Result<()> {
@@ -2039,6 +2060,29 @@ mod tests {
                 && l.iter().any(|l| l["request"] == json!({"subtype": "set_permission_mode", "mode": "acceptEdits"}))
         });
         assert!(env.engine.set_model("p2", &sid, "opus").is_err());
+    }
+
+    #[test]
+    fn remote_control_starts_the_process_to_turn_on_and_never_to_turn_off() {
+        let env = setup(&[]);
+        let sid = env.engine.start("p1", StartOpts::default()).unwrap();
+        env.engine.stop(&sid);
+        let before = spawns(&env, &sid);
+        // spenta senza processo: niente da fare, nessun avvio
+        assert_eq!(env.engine.remote_control("p1", &sid, false).unwrap(), None);
+        assert_eq!(spawns(&env, &sid), before);
+        // accesa: il processo parte e riceve la richiesta, con l'id restituito alla pagina
+        let id = env.engine.remote_control("p1", &sid, true).unwrap().expect("id della richiesta");
+        wait_until("remote_control su stdin", || {
+            stdin_lines(&env, &sid).iter().any(|l| l["request"] == json!({"subtype": "remote_control", "enabled": true}) && l["request_id"] == json!(id))
+        });
+        assert_eq!(spawns(&env, &sid), before + 1);
+        let off = env.engine.remote_control("p1", &sid, false).unwrap().expect("id");
+        wait_until("spegnimento su stdin", || {
+            stdin_lines(&env, &sid).iter().any(|l| l["request"] == json!({"subtype": "remote_control", "enabled": false}) && l["request_id"] == json!(off))
+        });
+        // conversazione di un altro progetto: rifiutata
+        assert!(env.engine.remote_control("p2", &sid, true).is_err());
     }
 
     #[test]
