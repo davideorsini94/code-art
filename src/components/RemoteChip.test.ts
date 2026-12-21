@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const ipc = vi.hoisted(() => ({ convRemoteControl: vi.fn(async () => 'host_req_2') }))
+const ipc = vi.hoisted(() => ({ convRemoteControl: vi.fn(async () => ({ state: 'off', url: null, error: null })), convRemoteStates: vi.fn(async () => []) }))
 vi.mock('../lib/ipc', () => ipc)
 const ext = vi.hoisted(() => ({ openExternal: vi.fn() }))
 vi.mock('../lib/external', () => ext)
@@ -26,7 +26,7 @@ describe('RemoteChip', () => {
     Object.assign(navigator, { clipboard: { writeText: write } })
     remote.states = { s1: { state: 'connected', url: 'https://claude.ai/code/session_01x' } }
     render(RemoteChip, { sessionId: 's1' })
-    const chip = screen.getByRole('button', { name: /Remote · collegata/ })
+    const chip = screen.getByRole('button', { name: 'Remote Control: collegata' })
     await fireEvent.click(chip)
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Apri su claude.ai' }))
     expect(ext.openExternal).toHaveBeenCalledWith('https://claude.ai/code/session_01x')
@@ -41,7 +41,7 @@ describe('RemoteChip', () => {
   it('senza link ancora: apri e copia spenti', async () => {
     remote.states = { s1: { state: 'connecting', url: null } }
     render(RemoteChip, { sessionId: 's1' })
-    await fireEvent.click(screen.getByRole('button', { name: /Remote · collegamento/ }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Remote Control: in collegamento…' }))
     expect(screen.getByRole('menuitem', { name: 'Apri su claude.ai' }).getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByRole('menuitem', { name: 'Copia link' }).getAttribute('aria-disabled')).toBe('true')
   })

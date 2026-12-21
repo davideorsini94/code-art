@@ -3,8 +3,8 @@ import { bridgeView, claudeUrl, isRemoteCommand } from './remote'
 
 describe('Remote Control', () => {
   it('riconosce /remote-control e /rc, solo come messaggio intero', () => {
-    for (const t of ['/remote-control', ' /remote-control ', '/rc', '/RC', '/remote-control telefono']) expect(isRemoteCommand(t)).toBe(true)
-    for (const t of ['/remote', 'fai /rc', '/rcx', '/remote-control\naltro', '']) expect(isRemoteCommand(t)).toBe(false)
+    for (const t of ['/remote-control', ' /remote-control ', '/rc', '/RC']) expect(isRemoteCommand(t)).toBe(true)
+    for (const t of ['/remote', 'fai /rc', '/rcx', '/remote-control\naltro', '/rc sistema la build', '']) expect(isRemoteCommand(t)).toBe(false)
   })
   it('apre solo link https di claude.ai', () => {
     expect(claudeUrl('https://claude.ai/code/session_01abc')).toBe('https://claude.ai/code/session_01abc')

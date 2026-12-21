@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ipc = vi.hoisted(() => ({ convRemoteControl: vi.fn(async (_s: string, on: boolean): Promise<string | null> => (on ? 'host_req_1' : 'host_req_2')) }))
+type Status = { state: string; url: string | null; error: string | null }
+const ipc = vi.hoisted(() => ({
+  convRemoteControl: vi.fn(async (_s: string, on: boolean): Promise<Status> => ({ state: on ? 'connecting' : 'off', url: null, error: null })),
+  convRemoteStates: vi.fn(async (): Promise<[string, Status][]> => []),
+}))
 vi.mock('../ipc', () => ipc)
+const ev = vi.hoisted(() => ({ handler: null as null | ((e: { payload: Status & { sessionId: string } }) => void) }))
+vi.mock('../events', () => ({ listenProject: vi.fn(async (_n: string, _p: string, h: typeof ev.handler) => ((ev.handler = h), () => {})) }))
 const notices = vi.hoisted(() => [] as [string, string][])
 vi.mock('./chat.svelte', () => ({ chat: { addNotice: (s: string, t: string) => notices.push([s, t]) } }))
 
 import { RemoteStore } from './remote.svelte'
-import type { ClaudeEvent } from '../types'
 
-const ok = (requestId: string, payload: unknown): ClaudeEvent => ({ kind: 'controlResponse', requestId, ok: true, payload })
-const fail = (requestId: string, error: string): ClaudeEvent => ({ kind: 'controlResponse', requestId, ok: false, payload: { error } })
+const push = (sessionId: string, s: Partial<Status>) => ev.handler!({ payload: { sessionId, state: 'connecting', url: null, error: null, ...s } })
 
 beforeEach(() => {
   notices.length = 0
@@ -18,64 +22,53 @@ beforeEach(() => {
 })
 
 describe('RemoteStore', () => {
-  it('accende: in collegamento, poi link dalla risposta e «collegata» dalla CLI', async () => {
+  it('mostra lo stato che manda il core; il link compare una volta come avviso', async () => {
     const r = new RemoteStore()
+    await r.init('p1')
     await r.set('s1', true)
     expect(ipc.convRemoteControl).toHaveBeenCalledWith('s1', true)
     expect(r.states.s1).toEqual({ state: 'connecting', url: null })
-    r.onEvent('s1', ok('host_req_1', { session_url: 'https://claude.ai/code/session_01x' }))
-    expect(r.states.s1.url).toBe('https://claude.ai/code/session_01x')
-    r.onEvent('s1', { kind: 'bridge', state: 'connected' })
-    expect(r.states.s1.state).toBe('connected')
-    expect(notices.at(-1)?.[1]).toContain('https://claude.ai/code/session_01x')
+    push('s1', { url: 'https://claude.ai/code/session_01x' })
+    push('s1', { state: 'connected', url: 'https://claude.ai/code/session_01x' })
+    expect(r.states.s1).toEqual({ state: 'connected', url: 'https://claude.ai/code/session_01x' })
+    expect(notices.filter(([, t]) => t.includes('session_01x'))).toHaveLength(1)
   })
 
-  it('la risposta può arrivare prima dell\'id della richiesta', async () => {
+  it('spenta dal core (rifiuto o processo chiuso): via l\'etichetta e il motivo nella chat', async () => {
     const r = new RemoteStore()
-    let resolve!: (v: string) => void
-    ipc.convRemoteControl.mockImplementationOnce(() => new Promise<string>((res) => (resolve = res)))
-    const p = r.set('s1', true)
-    r.onEvent('s1', ok('host_req_9', { session_url: 'https://claude.ai/code/session_02y' }))
-    resolve('host_req_9')
-    await p
-    expect(r.states.s1.url).toBe('https://claude.ai/code/session_02y')
-  })
-
-  it('un rifiuto della CLI spegne e lo dice nella chat', async () => {
-    const r = new RemoteStore()
-    await r.set('s1', true)
-    r.onEvent('s1', fail('host_req_1', 'Remote Control requires a claude.ai subscription'))
+    await r.init('p1')
+    push('s1', { state: 'connected' })
+    push('s1', { state: 'off', error: 'La conversazione si è chiusa' })
     expect(r.states.s1).toBeUndefined()
-    expect(notices.at(-1)?.[1]).toContain('claude.ai subscription')
+    expect(notices.at(-1)?.[1]).toContain('si è chiusa')
   })
 
-  it('un errore del core spegne e lo dice nella chat', async () => {
+  it('spegnimento rifiutato: resta accesa e lo dice', async () => {
     const r = new RemoteStore()
+    await r.init('p1')
+    push('s1', { state: 'connected' })
+    push('s1', { state: 'connected', error: 'nope' })
+    expect(r.states.s1.state).toBe('connected')
+    expect(notices.at(-1)?.[1]).toContain('nope')
+  })
+
+  it('un errore del core lo dice nella chat; con il link già pronto lo ripete senza chiamare il core', async () => {
+    const r = new RemoteStore()
+    await r.init('p1')
     ipc.convRemoteControl.mockRejectedValueOnce('progetto non fidato')
     await r.set('s1', true)
-    expect(r.states.s1).toBeUndefined()
     expect(notices.at(-1)?.[1]).toContain('progetto non fidato')
-  })
-
-  it('di nuovo /remote-control con il link già pronto: lo ripete senza una nuova richiesta', async () => {
-    const r = new RemoteStore()
-    await r.set('s1', true)
-    r.onEvent('s1', ok('host_req_1', { session_url: 'https://claude.ai/code/session_01x' }))
+    push('s1', { state: 'connected', url: 'https://claude.ai/code/session_02' })
     ipc.convRemoteControl.mockClear()
     await r.set('s1', true)
     expect(ipc.convRemoteControl).not.toHaveBeenCalled()
     expect(notices.at(-1)?.[1]).toContain('già attivo')
   })
 
-  it('spegne; gli stati della CLI di altre conversazioni non creano nulla; link non claude.ai ignorato', async () => {
+  it('alla ripartenza della pagina rilegge le conversazioni con Remote Control acceso', async () => {
+    ipc.convRemoteStates.mockResolvedValueOnce([['s9', { state: 'connected', url: 'https://claude.ai/code/session_09', error: null }]])
     const r = new RemoteStore()
-    await r.set('s1', true)
-    r.onEvent('s1', ok('host_req_1', { session_url: 'https://evil.example/x' }))
-    expect(r.states.s1.url).toBeNull()
-    await r.set('s1', false)
-    expect(ipc.convRemoteControl).toHaveBeenLastCalledWith('s1', false)
-    expect(r.states.s1).toBeUndefined()
-    r.onEvent('s2', { kind: 'bridge', state: 'connected' })
-    expect(r.states.s2).toBeUndefined()
+    await r.init('p1')
+    expect(r.states.s9).toEqual({ state: 'connected', url: 'https://claude.ai/code/session_09' })
   })
 })

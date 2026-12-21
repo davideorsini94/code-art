@@ -1,6 +1,7 @@
 //! Motore delle conversazioni: un processo `claude` per conversazione, stream-json su stdin/stdout
 //! (docs/claude-protocol.md), stato salvato nello store ed eventi inoltrati alla finestra del progetto.
 use super::protocol::{parse_line, AskType, ClaudeEvent};
+use super::remote::RemoteStatus;
 use super::state::{next_status, ConvState, StateInput};
 use super::{sessions, ConvStatus, Conversation};
 use crate::store::{Project, Result, Store};
@@ -155,6 +156,8 @@ struct Runtime {
     reaped: bool,
     /// Uscita gestita (stato salvato, eventi emessi): le righe stdout tardive vengono ignorate.
     finished: bool,
+    /// Remote Control di questo processo (`claude::remote`): finisce con il processo.
+    remote: Option<super::remote::Remote>,
 }
 
 
@@ -613,25 +616,62 @@ impl Engine {
         self.control(session_id, json!({"subtype": "set_model", "model": model}))
     }
 
-    /// Remote Control della conversazione (richiesta `remote_control` della CLI, non documentata: vedi
-    /// docs/claude-protocol.md). Per accenderlo avvia il processo se serve; per spegnerlo no (senza processo è già
-    /// spento). Restituisce l'id della richiesta: la risposta (`ControlResponse`, con `session_url` o l'errore) arriva
-    /// alla pagina come ogni altra.
-    pub fn remote_control(&self, project_id: &str, session_id: &str, enabled: bool) -> Result<Option<String>> {
+    /// Remote Control della conversazione (richiesta `remote_control` della CLI, docs/claude-protocol.md §8.1). Per
+    /// accenderlo avvia il processo se serve; per spegnerlo no (senza processo è già spento). Una sola richiesta alla
+    /// volta: chiederlo di nuovo mentre si collega restituisce lo stato attuale. Lo stato segue poi su `conv:remote`.
+    pub fn remote_control(&self, project_id: &str, session_id: &str, enabled: bool) -> Result<RemoteStatus> {
+        use super::remote::{step, wants_request, Input};
         let conv = if enabled {
             // rende la conversazione raggiungibile da claude.ai: solo in un progetto fidato (anche a processo vivo)
             crate::trust::ensure_project_trusted(&self.0.store, project_id)?;
+            if self.owned_conv(project_id, session_id)?.archived {
+                return Err("la conversazione è archiviata: ripristinala per usare Remote Control".into());
+            }
             self.ensure_running(project_id, session_id)?
         } else {
             self.owned_conv(project_id, session_id)?;
             match self.live(session_id) {
                 Some(c) => c,
-                None => return Ok(None),
+                None => return Ok(RemoteStatus::off(None)),
             }
         };
-        let req_id = lock(&conv.rt).request_id();
-        write_line(&conv, &json!({"type": "control_request", "request_id": req_id, "request": {"subtype": "remote_control", "enabled": enabled}}))?;
-        Ok(Some(req_id))
+        let (req_id, status) = {
+            let mut rt = lock(&conv.rt);
+            if !wants_request(&rt.remote, enabled) {
+                return Ok(rt.remote.as_ref().map(|r| r.status()).unwrap_or_else(|| RemoteStatus::off(None)));
+            }
+            let id = rt.request_id();
+            let status = step(&mut rt.remote, Input::Request { id: id.clone(), enabled });
+            (id, status)
+        };
+        if let Err(e) = write_line(&conv, &json!({"type": "control_request", "request_id": req_id, "request": {"subtype": "remote_control", "enabled": enabled}})) {
+            let back = step(&mut lock(&conv.rt).remote, Input::Exit).map(|_| RemoteStatus::off(Some(e.clone())));
+            if let Some(b) = back {
+                self.emit_remote(&conv.project_id, session_id, &b);
+            }
+            return Err(e);
+        }
+        let status = status.unwrap_or_else(|| RemoteStatus::off(None));
+        self.emit_remote(&conv.project_id, session_id, &status);
+        Ok(status)
+    }
+
+    /// Remote Control acceso nelle conversazioni con un processo vivo del progetto (la pagina ricaricata lo rilegge).
+    pub fn remote_states(&self, project_id: &str) -> Vec<(String, RemoteStatus)> {
+        let convs: Vec<(String, Arc<Conv>)> = lock(&self.0.convs).iter().map(|(k, c)| (k.clone(), c.clone())).collect();
+        let mut out: Vec<(String, RemoteStatus)> = convs
+            .into_iter()
+            .filter(|(_, c)| c.project_id == project_id)
+            .filter_map(|(sid, c)| lock(&c.rt).remote.as_ref().map(|r| (sid, r.status())))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn emit_remote(&self, project_id: &str, session_id: &str, status: &RemoteStatus) {
+        let mut v = serde_json::to_value(status).unwrap_or(Value::Null);
+        v["sessionId"] = json!(session_id);
+        self.0.sink.emit(project_id, "conv:remote", v);
     }
 
     /// Livello di thinking: salvato (vale ai prossimi avvii con `--effort`) e applicato subito al processo vivo
@@ -988,6 +1028,7 @@ impl Engine {
                 closed: false,
                 stopping: false,
                 reaped: false,
+                remote: None,
                 finished: false,
             }),
             ended: Condvar::new(),
@@ -1054,12 +1095,14 @@ impl Engine {
         let _ = stdout_done.recv_timeout(STDOUT_GRACE);
         // stato salvato sotto il lock della mappa: una ripresa concorrente lo rilegge aggiornato, e una
         // conversazione già sostituita da un nuovo processo non viene toccata
+        let remote_end;
         let current = {
             let mut convs = lock(&self.0.convs);
             let current = convs.get(session_id).is_some_and(|c| Arc::ptr_eq(c, conv));
             let mut rt = lock(&conv.rt);
             rt.finished = true;
             rt.pending.clear();
+            remote_end = super::remote::step(&mut rt.remote, super::remote::Input::Exit);
             if current {
                 rt.state = next_status(rt.state, StateInput::ProcessExited);
                 self.save(session_id, &rt.state, false);
@@ -1073,6 +1116,9 @@ impl Engine {
             let mut json = String::from_utf8_lossy(&lock(tail)).into_owned();
             truncate_utf8(&mut json, UNKNOWN_JSON_CAP);
             self.emit_event(&conv.project_id, session_id, &ClaudeEvent::Unknown { label: EXIT_LABEL.into(), json });
+        }
+        if let Some(r) = remote_end {
+            self.emit_remote(&conv.project_id, session_id, &r);
         }
         if current {
             self.emit_upsert(session_id);
@@ -1096,6 +1142,7 @@ impl Engine {
                 truncate_utf8(json, UNKNOWN_JSON_CAP);
             }
             let mut changed = false;
+            let remote;
             let forward = {
                 let mut rt = lock(&conv.rt);
                 // dentro la sezione critica: una riga tardiva non sovrascrive lo stato salvato all'uscita
@@ -1103,6 +1150,14 @@ impl Engine {
                     return;
                 }
                 changed |= self.persist_metadata(session_id, &ev);
+                remote = match &ev {
+                    ClaudeEvent::ControlResponse { request_id, ok, payload } => super::remote::step(
+                        &mut rt.remote,
+                        super::remote::Input::Response { id: request_id, ok: *ok, payload },
+                    ),
+                    ClaudeEvent::Bridge { state } => super::remote::step(&mut rt.remote, super::remote::Input::Bridge(state)),
+                    _ => None,
+                };
                 let forward = match &ev {
                     ClaudeEvent::Ask { request_id, .. } => {
                         rt.ask_seq += 1;
@@ -1133,6 +1188,9 @@ impl Engine {
             };
             if forward {
                 self.emit_event(&conv.project_id, session_id, &ev);
+            }
+            if let Some(r) = remote {
+                self.emit_remote(&conv.project_id, session_id, &r);
             }
             self.to_limits(&ev, session_id);
             if changed {
@@ -2062,27 +2120,39 @@ mod tests {
         assert!(env.engine.set_model("p2", &sid, "opus").is_err());
     }
 
+    fn remote_events(env: &Env, sid: &str) -> Vec<Value> {
+        env.sink.0.lock().unwrap().iter().filter(|(_, e, v)| e == "conv:remote" && v["sessionId"] == sid).map(|(_, _, v)| v.clone()).collect()
+    }
+
     #[test]
-    fn remote_control_starts_the_process_to_turn_on_and_never_to_turn_off() {
+    fn remote_control_is_tracked_per_process_and_ends_with_it() {
         let env = setup(&[]);
         let sid = env.engine.start("p1", StartOpts::default()).unwrap();
         env.engine.stop(&sid);
         let before = spawns(&env, &sid);
         // spenta senza processo: niente da fare, nessun avvio
-        assert_eq!(env.engine.remote_control("p1", &sid, false).unwrap(), None);
+        assert_eq!(env.engine.remote_control("p1", &sid, false).unwrap().state, "off");
         assert_eq!(spawns(&env, &sid), before);
-        // accesa: il processo parte e riceve la richiesta, con l'id restituito alla pagina
-        let id = env.engine.remote_control("p1", &sid, true).unwrap().expect("id della richiesta");
+        // accesa: il processo parte e riceve una sola richiesta, anche se la si chiede due volte
+        assert_eq!(env.engine.remote_control("p1", &sid, true).unwrap().state, "connecting");
+        assert_eq!(env.engine.remote_control("p1", &sid, true).unwrap().state, "connecting");
         wait_until("remote_control su stdin", || {
-            stdin_lines(&env, &sid).iter().any(|l| l["request"] == json!({"subtype": "remote_control", "enabled": true}) && l["request_id"] == json!(id))
+            stdin_lines(&env, &sid).iter().any(|l| l["request"] == json!({"subtype": "remote_control", "enabled": true}))
         });
+        let n = stdin_lines(&env, &sid).iter().filter(|l| l["request"]["subtype"] == "remote_control").count();
+        assert_eq!(n, 1);
         assert_eq!(spawns(&env, &sid), before + 1);
-        let off = env.engine.remote_control("p1", &sid, false).unwrap().expect("id");
-        wait_until("spegnimento su stdin", || {
-            stdin_lines(&env, &sid).iter().any(|l| l["request"] == json!({"subtype": "remote_control", "enabled": false}) && l["request_id"] == json!(off))
-        });
-        // conversazione di un altro progetto: rifiutata
+        assert_eq!(remote_events(&env, &sid).last().unwrap()["state"], "connecting");
+        assert_eq!(env.engine.remote_states("p1"), vec![(sid.clone(), crate::claude::remote::RemoteStatus { state: "connecting".into(), url: None, error: None })]);
+        assert!(env.engine.remote_states("p2").is_empty());
+        // il processo finisce: spenta, e la pagina lo sa
+        env.engine.stop(&sid);
+        wait_until("spenta all'uscita", || remote_events(&env, &sid).last().is_some_and(|v| v["state"] == "off" && v["error"].is_string()));
+        assert!(env.engine.remote_states("p1").is_empty());
+        // conversazione di un altro progetto o archiviata: rifiutata
         assert!(env.engine.remote_control("p2", &sid, true).is_err());
+        env.engine.archive("p1", &sid, true).unwrap();
+        assert!(env.engine.remote_control("p1", &sid, true).is_err());
     }
 
     #[test]

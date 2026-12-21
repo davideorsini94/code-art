@@ -200,7 +200,11 @@
   async function send() {
     if (!canSend) return
     // `/remote-control` (`/rc`) non va a Claude: accende Remote Control della conversazione (il core, non la CLI)
-    if (isRemoteCommand(text) && !thumbs.length && !files.length) {
+    if (isRemoteCommand(text)) {
+      if (thumbs.length || files.length) {
+        error = 'Togli gli allegati: /remote-control non si manda a Claude'
+        return
+      }
       text = ''
       clearDraft(sessionId)
       void remote.set(sessionId, true)

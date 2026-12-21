@@ -541,7 +541,10 @@ documentazione pubblica: può cambiare con un aggiornamento della CLI.
 - Poi righe `{"type":"system","subtype":"bridge_state","state":"ready"}` e `…"state":"connected"` (evento `bridge`).
 - `enabled:false` → successo senza dati. Un rifiuto (piano, login non claude.ai, criterio dell'organizzazione) è una
   risposta d'errore con il messaggio della CLI.
-- Vive con il processo: chiuso il processo (uscita dall'app) Remote Control è spento.
+- Vive con il processo: chiuso il processo (uscita dall'app, modifica di un messaggio, archiviazione, crash) Remote
+  Control è spento.
+- Gli id delle richieste ripartono da `host_req_1` a ogni processo: lo stato lo tiene il core per processo
+  (`claude::remote`), abbina la risposta solo alla sua richiesta e manda alla pagina `conv:remote`.
 
 ## 9. Fine turno e uso del contesto
 

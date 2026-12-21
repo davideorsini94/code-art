@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
 vi.mock('../lib/ipc', () => ({
   convSend: vi.fn(async () => {}),
-  convRemoteControl: vi.fn(async () => 'host_req_1'),
+  convRemoteControl: vi.fn(async () => ({ state: 'connecting', url: null, error: null })),
   convInterrupt: vi.fn(async () => {}),
   convSetModel: vi.fn(async () => {}),
   convSetEffort: vi.fn(async () => {}),

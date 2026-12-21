@@ -279,5 +279,22 @@ export function reconcile(live: ChatState, history: ChatItem[]): ChatState {
   const errors = live.items.filter((i) => i.kind === 'raw' && i.label === ERROR_LABEL && !isShownError(history, i.json))
   // i messaggi ancora in coda non sono nel file: la CLI li leggerà al prossimo turno
   const queued = queuedMessages(live.items)
-  return { items: [...history, ...errors, ...asks, ...queued], todos: live.todos, tasks: live.tasks, contextUsedPct: live.contextUsedPct }
+  return { items: [...withNotices(live.items, history), ...errors, ...asks, ...queued], todos: live.todos, tasks: live.tasks, contextUsedPct: live.contextUsedPct }
+}
+
+/** Gli avvisi di Code Art (`notice:…`, mai nel file di sessione) rimessi nella storia dopo l'ultimo elemento che li
+ *  precedeva ed è nel file; senza, in cima. */
+function withNotices(live: ChatItem[], history: ChatItem[]): ChatItem[] {
+  const at = new Map(history.map((h, i) => [h.id, i]))
+  const after = new Map<number, ChatItem[]>()
+  let anchor = -1
+  for (const it of live) {
+    const i = at.get(it.id)
+    if (i !== undefined) anchor = Math.max(anchor, i)
+    else if (it.id.startsWith('notice:')) after.set(anchor, [...(after.get(anchor) ?? []), it])
+  }
+  if (!after.size) return history
+  const out = [...(after.get(-1) ?? [])]
+  history.forEach((h, i) => out.push(h, ...(after.get(i) ?? [])))
+  return out
 }

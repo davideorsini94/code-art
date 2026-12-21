@@ -1,9 +1,9 @@
 /** Remote Control delle conversazioni (`/remote-control`): comando, link e stato del collegamento. */
 
-export type RemoteState = 'connecting' | 'connected' | 'disconnected'
+export type RemoteState = 'connecting' | 'connected' | 'disconnected' | 'disconnecting'
 
-/** `/remote-control` o `/rc` come messaggio intero (eventuali parole dopo sono ignorate): non va a Claude. */
-export const isRemoteCommand = (text: string) => /^\/(remote-control|rc)(?:[ \t][^\n]*)?$/i.test(text.trim())
+/** `/remote-control` o `/rc` come messaggio intero, senza altro: non va a Claude (con altro testo resta un messaggio). */
+export const isRemoteCommand = (text: string) => /^\/(remote-control|rc)$/i.test(text.trim())
 
 /** Il link della sessione, solo se è una pagina https di claude.ai (si apre nel browser di sistema). */
 export function claudeUrl(raw: unknown): string | null {
@@ -24,7 +24,8 @@ export function bridgeView(state: string): RemoteState {
 }
 
 export const REMOTE_LABEL: Record<RemoteState, string> = {
-  connecting: 'Remote · collegamento…',
-  connected: 'Remote · collegata',
-  disconnected: 'Remote · scollegata',
+  connecting: 'in collegamento…',
+  connected: 'collegata',
+  disconnected: 'scollegata',
+  disconnecting: 'in spegnimento…',
 }

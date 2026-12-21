@@ -1,19 +1,36 @@
-import { convRemoteControl } from '../ipc'
+import { convRemoteControl, convRemoteStates } from '../ipc'
+import { listenProject } from '../events'
 import { errorText } from '../errors'
-import { bridgeView, claudeUrl, type RemoteState } from '../conv/remote'
-import type { ClaudeEvent } from '../types'
+import { claudeUrl, type RemoteState } from '../conv/remote'
 import { chat } from './chat.svelte'
 
 export type RemoteView = { state: RemoteState; url: string | null }
-type Pending = { sid: string; enabled: boolean }
+/** Stato di Remote Control come lo manda il core (`conv:remote`): `off` = spento. */
+export type RemoteStatus = { state: RemoteState | 'off'; url: string | null; error: string | null }
 
-/** Remote Control per conversazione: vive con il processo della CLI (chiusa l'app è spento). La risposta con il link
- *  arriva come `controlResponse` con l'id restituito dal core; può arrivare anche prima di quell'id. */
+/** Remote Control per conversazione, specchio dello stato che tiene il core per ogni processo della CLI (il core sa
+ *  quali risposte sono sue, cosa dice la CLI e quando il processo finisce). */
 export class RemoteStore {
   states = $state<Record<string, RemoteView>>({})
-  private pending = new Map<string, Pending>()
-  /** Risposte arrivate prima che il core restituisse il loro id (ultime poche). */
-  private early = new Map<string, ClaudeEvent & { kind: 'controlResponse' }>()
+  private unlisten: (() => void) | undefined
+  private project: string | null = null
+
+  async init(projectId: string) {
+    if (this.project === projectId) return
+    this.unlisten?.()
+    this.project = projectId
+    this.states = {}
+    try {
+      this.unlisten = await listenProject<RemoteStatus & { sessionId: string }>('conv:remote', projectId, (e) => this.apply(e.payload.sessionId, e.payload))
+    } catch {
+      /* senza eventi resta lo stato restituito dai comandi */
+    }
+    try {
+      for (const [sid, st] of await convRemoteStates()) this.apply(sid, st, true)
+    } catch {
+      /* nessuno stato da rileggere */
+    }
+  }
 
   async set(sid: string, enabled: boolean) {
     const cur = this.states[sid]
@@ -21,54 +38,26 @@ export class RemoteStore {
       chat.addNotice(sid, `Remote Control è già attivo: ${cur.url}`)
       return
     }
-    if (enabled) this.states[sid] = { state: 'connecting', url: null }
-    else delete this.states[sid]
-    let id: string | null
     try {
-      id = await convRemoteControl(sid, enabled)
+      this.apply(sid, await convRemoteControl(sid, enabled))
     } catch (e) {
-      if (enabled) {
-        delete this.states[sid]
-        chat.addNotice(sid, `Remote Control non attivato: ${errorText(e)}`)
-      }
-      return
+      chat.addNotice(sid, `Remote Control ${enabled ? 'non attivato' : 'non spento'}: ${errorText(e)}`)
     }
-    if (!id) return
-    const ev = this.early.get(id)
-    this.early.delete(id)
-    if (ev) this.answer({ sid, enabled }, ev)
-    else this.pending.set(id, { sid, enabled })
   }
 
-  onEvent(sid: string, ev: ClaudeEvent) {
-    if (ev.kind === 'bridge') {
-      const cur = this.states[sid]
-      if (cur) this.states[sid] = { ...cur, state: bridgeView(ev.state) }
+  /** `quiet` = stato riletto, senza avvisi nella chat. */
+  apply(sid: string, st: RemoteStatus, quiet = false) {
+    const prev = this.states[sid]
+    if (st.state === 'off') {
+      delete this.states[sid]
+      if (st.error && !quiet) chat.addNotice(sid, `Remote Control spento: ${st.error}`)
       return
     }
-    if (ev.kind !== 'controlResponse') return
-    const p = this.pending.get(ev.requestId)
-    if (p) {
-      this.pending.delete(ev.requestId)
-      return this.answer(p, ev)
-    }
-    this.early.set(ev.requestId, ev)
-    if (this.early.size > 20) this.early.delete(this.early.keys().next().value!)
-  }
-
-  private answer(p: Pending, ev: ClaudeEvent & { kind: 'controlResponse' }) {
-    if (!p.enabled) return
-    const cur = this.states[p.sid]
-    if (!cur) return // spenta nel frattempo
-    if (!ev.ok) {
-      delete this.states[p.sid]
-      const err = (ev.payload as { error?: unknown } | null)?.error
-      chat.addNotice(p.sid, `Remote Control non attivato: ${typeof err === 'string' && err ? err : 'la CLI ha rifiutato la richiesta'}`)
-      return
-    }
-    const url = claudeUrl((ev.payload as { session_url?: unknown } | null)?.session_url)
-    this.states[p.sid] = { ...cur, url }
-    chat.addNotice(p.sid, url ? `Remote Control attivo: ${url}` : 'Remote Control attivo')
+    const url = claudeUrl(st.url)
+    this.states[sid] = { state: st.state, url }
+    if (quiet) return
+    if (st.error) chat.addNotice(sid, `Remote Control: spegnimento non riuscito (${st.error})`)
+    else if (url && url !== prev?.url) chat.addNotice(sid, `Remote Control attivo: ${url}`)
   }
 }
 

@@ -24,6 +24,7 @@ export const settingsSet = (key: string, value: string) => invoke<void>('setting
 
 // ---- file system ----
 import type { DirEntry, FileContent, FsClipState, FsError, FsPlaceResult, RemoteClipState } from './types'
+import type { RemoteStatus } from './stores/remote.svelte'
 export const fsList = (path: string) => invoke<DirEntry[]>('fs_list', { path })
 export const fsCreate = (path: string, isDir: boolean) => invoke<void>('fs_create', { path, isDir })
 export const fsRename = (from: string, to: string) => invoke<void>('fs_rename', { from, to })
@@ -81,8 +82,9 @@ export const convEdit = (sessionId: string, messageId: string, text: string, res
 export const convAnswer = (sessionId: string, requestId: string, choice: string) =>
   invoke<void>('conv_answer', { sessionId, requestId, choice })
 export const convInterrupt = (sessionId: string) => invoke<void>('conv_interrupt', { sessionId })
-/** Accende o spegne Remote Control della conversazione; l'id della richiesta (la risposta arriva come `controlResponse`). */
-export const convRemoteControl = (sessionId: string, enabled: boolean) => invoke<string | null>('conv_remote_control', { sessionId, enabled })
+/** Accende o spegne Remote Control della conversazione; lo stato poi segue su `conv:remote`. */
+export const convRemoteControl = (sessionId: string, enabled: boolean) => invoke<RemoteStatus>('conv_remote_control', { sessionId, enabled })
+export const convRemoteStates = () => invoke<[string, RemoteStatus][]>('conv_remote_states')
 export const convSetModel = (sessionId: string, model: string) => invoke<void>('conv_set_model', { sessionId, model })
 export const convSetEffort = (sessionId: string, effort: string) => invoke<void>('conv_set_effort', { sessionId, effort })
 export const convSetPermissionMode = (sessionId: string, mode: string) =>
