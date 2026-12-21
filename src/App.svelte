@@ -1,5 +1,6 @@
 <script lang="ts">
   import Titlebar from './components/Titlebar.svelte'
+  import StatusBar from './components/StatusBar.svelte'
   import Rail from './components/Rail.svelte'
   import MissingFolder from './components/MissingFolder.svelte'
   import TrustBanner from './components/TrustBanner.svelte'
@@ -246,6 +247,7 @@
       </div>
     </section>
   </main>
+  <StatusBar />
   {/if}
   <MissingFolder />
   <Palette />

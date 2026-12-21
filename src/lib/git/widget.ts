@@ -37,3 +37,12 @@ export function repoTitle(repo: string, folders: string[]): string {
   const f = folders.map(norm).find((f) => r.startsWith(`${f}/`))
   return f ? r.slice(f.length + 1) : (r.split('/').pop() ?? repo)
 }
+
+/** Percorso del file aperto nella barra di stato: cartella del progetto, cartelle, file. Fuori dal progetto
+ *  (file del server, ecc.): le ultime tre parti. */
+export function crumbs(path: string, folders: string[]): string[] {
+  const p = norm(path)
+  const f = folders.map(norm).find((f) => p.startsWith(`${f}/`))
+  if (f) return [f.split('/').pop() ?? f, ...p.slice(f.length + 1).split('/').filter(Boolean)]
+  return p.split('/').filter(Boolean).slice(-3)
+}

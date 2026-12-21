@@ -45,3 +45,15 @@ describe('nome del repository', () => {
     expect(repoTitle('/Users/dev/w', ['/Users/dev/w'])).toBe('w')
   })
 })
+
+describe('percorso nella barra di stato', () => {
+  it('cartella del progetto › cartelle › file', async () => {
+    const { crumbs } = await import('./widget')
+    expect(crumbs('/Users/dev/w/web/src/login.ts', ['/Users/dev/w'])).toEqual(['w', 'web', 'src', 'login.ts'])
+    expect(crumbs('/Users/dev/w/a.md', ['/Users/dev/w/'])).toEqual(['w', 'a.md'])
+  })
+  it('fuori dal progetto (file del server, ecc.): le ultime tre parti', async () => {
+    const { crumbs } = await import('./widget')
+    expect(crumbs('/srv/app/conf/nginx/site.conf', ['/Users/dev/w'])).toEqual(['conf', 'nginx', 'site.conf'])
+  })
+})
