@@ -86,3 +86,19 @@ it('Esc chiude il menu', async () => {
   await fireEvent.keyDown(screen.getByRole('dialog', { name: 'Repository' }), { key: 'Escape' })
   expect(git.reposOpen).toBe(false)
 })
+
+it('cercando il nome di un repository e aprendolo si vedono tutti i suoi branch', async () => {
+  render(RepoBranches)
+  await fireEvent.input(screen.getByRole('textbox', { name: 'Cerca repository o branch' }), { target: { value: 'api' } })
+  await fireEvent.click(row('api'))
+  const list = await screen.findByRole('list', { name: 'Branch di api' })
+  await waitFor(() => expect(within(list).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['develop', 'main', 'Nuovo branch…']))
+})
+
+it('un errore che c\'era già nel pannello Git non viene cancellato né mostrato nel menu', () => {
+  git.error = 'push rifiutato'
+  render(RepoBranches)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(git.error).toBe('push rifiutato')
+  git.error = null
+})

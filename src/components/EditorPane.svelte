@@ -584,7 +584,7 @@
   .qwrap.hidden { display: none; }
   .tabs { display: flex; align-items: center; gap: 2px; padding: 6px 6px 0; overflow-x: auto; flex: none; }
   .tab {
-    display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 8px 8px 0 0;
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 0;
     font-size: 12px; color: var(--dim); cursor: default; white-space: nowrap; transition: background var(--dur);
   }
   .tab:hover { background: var(--glass); }

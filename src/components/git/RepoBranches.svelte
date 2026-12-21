@@ -25,6 +25,11 @@
   /** Con un filtro: restano i repository il cui nome o almeno un branch corrisponde. */
   const rows = $derived(git.repos.filter((r) => !q || repoTitle(r, folders).toLowerCase().includes(q) || matches(r).length > 0))
   const isOpen = (repo: string) => expanded[repo] ?? (q !== '' && matches(repo).length > 0)
+  /** Branch da mostrare: tutti, o con un filtro solo quelli che corrispondono, salvo che corrisponda il nome del repository. */
+  const shownOf = (repo: string) => (!q || repoTitle(repo, folders).toLowerCase().includes(q) ? sorted(branches[repo] ?? []) : matches(repo))
+  /** Errori nati mentre il menu è aperto (quelli già mostrati dal pannello Git restano lì). */
+  const errBefore = git.error
+  const noteBefore = git.notice
 
   async function load(repo: string) {
     try {
@@ -36,8 +41,6 @@
   }
 
   onMount(() => {
-    git.error = null
-    git.notice = null
     for (const r of git.repos) void load(r)
     input?.focus()
   })
@@ -57,8 +60,9 @@
 
 <div class="menu" role="dialog" aria-label="Repository" tabindex="-1" data-no-tooltip="contenitore del menu: Esc lo chiude" onkeydown={(e) => e.key === 'Escape' && close()}>
   <input bind:this={input} type="text" placeholder="Cerca repository o branch" aria-label="Cerca repository o branch" bind:value={filter} />
-  {#if git.error}<div class="err" role="alert">{git.error}</div>{/if}
-  {#if git.notice}<div class="note" role="status">{git.notice}</div>{/if}
+  {#if git.error && git.error !== errBefore}<div class="err" role="alert">{git.error}</div>{/if}
+  {#if git.notice && git.notice !== noteBefore}<div class="note" role="status">{git.notice}</div>{/if}
+  {#if git.busy}<div class="note" role="status">In corso: {git.busy.op} in {repoTitle(git.busy.repo, folders)}</div>{/if}
   <div class="h">Repository</div>
   <div class="rows">
     {#each rows as repo (repo)}
@@ -84,7 +88,7 @@
       {#if open}
         {#if loadError[repo]}<div class="err">{loadError[repo]}</div>{/if}
         <ul class="branches" aria-label={`Branch di ${name}`}>
-          {#each q ? matches(repo) : sorted(branches[repo] ?? []) as b (`${b.remote}:${b.name}`)}
+          {#each shownOf(repo) as b (`${b.remote}:${b.name}`)}
             {@const here = b.current && !b.remote}
             <li>
               <button

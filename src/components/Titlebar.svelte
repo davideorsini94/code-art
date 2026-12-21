@@ -96,8 +96,8 @@
       aria-haspopup="menu"
       aria-expanded={projMenu}
       use:tooltip={'Progetto: clic per il menu, doppio clic per rinominare'}
-      onclick={() => (projMenu = !projMenu)}
-      ondblclick={startEdit}
+      onclick={(e) => (e.detail >= 2 ? startEdit() : (projMenu = !projMenu))}
+      ondblclick={() => !editing && startEdit()}
     >
       <span class="av t-{tintOf(name)}" aria-hidden="true">{initials(name)}</span>
       <span class="name">{name}</span>
@@ -108,7 +108,7 @@
   {/if}
   {#if renameError}<span class="err" role="alert">{renameError}</span>{/if}
   {#if label}
-    <button bind:this={branchEl} class="w branch" aria-label={`Branch: ${label}`} use:tooltip={multi ? 'Branch dei repository del progetto' : 'Cambia branch'} onclick={openPicker}>
+    <button bind:this={branchEl} class="w branch" aria-expanded={git.reposOpen || !!git.picker} aria-label={`Branch: ${label}`} use:tooltip={multi ? 'Branch dei repository del progetto' : 'Cambia branch'} onclick={openPicker}>
       <Icon name="branch" size={13} /><span class="name">{label}</span><Icon name="chevronDown" size={12} />
     </button>
   {/if}
@@ -134,7 +134,8 @@
 {#if projMenu}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il menu" onpointerdown={() => (projMenu = false)}></div>
-  <div class="menu glass-strong" role="menu" aria-label="Progetto">
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div class="menu glass-strong" role="menu" aria-label="Progetto" data-no-tooltip="contenitore del menu: Esc lo chiude" onkeydown={(e) => e.key === 'Escape' && (projMenu = false)}>
     <button role="menuitem" use:tooltip={'Cambia il nome del progetto'} onclick={startEdit}>Rinomina progetto</button>
     <button role="menuitem" use:tooltip={{ text: 'Apri un\'altra cartella come progetto', shortcut: '⌘O' }} onclick={() => { projMenu = false; void projectPickAndOpen() }}>Apri cartella…</button>
     <button role="menuitem" use:tooltip={'Scegli un tuo repository GitHub da clonare e aprire'} onclick={() => { projMenu = false; github.cloneOpen = true }}>Clona da GitHub…</button>
@@ -168,6 +169,8 @@
     border: 0; border-radius: 6px; background: none; color: var(--txt); font: inherit; font-size: 12.5px; cursor: pointer;
   }
   .w:hover, .w[aria-expanded='true'] { background: var(--glass); }
+  /* sopra la copertura del menu: il secondo clic di un doppio clic arriva ancora al widget (rinomina) */
+  .w.proj[aria-expanded='true'] { position: relative; z-index: 42; }
   .w :global(svg) { flex: none; }
   .w.proj { font-weight: 650; }
   .w.branch { color: var(--dim); }

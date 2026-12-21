@@ -21,7 +21,7 @@
   {#if editor.cursor}<span class="pos" use:tooltip={'Riga:colonna del cursore'}>{editor.cursor.line}:{editor.cursor.col}</span>{/if}
   {#if projectStore.branch}
     <button class="br" aria-label={`Branch: ${projectStore.branch}`} use:tooltip={'Branch del repository del file aperto'} onclick={() => void git.openBranchWidget(projectStore.branchRepo)}>
-      <Icon name="branch" size={12} />{projectStore.branch}
+      <Icon name="branch" size={12} /><span class="bn">{projectStore.branch}</span>
     </button>
   {/if}
 </footer>
@@ -34,5 +34,6 @@
   .fill { flex: 1; }
   .pos { font-variant-numeric: tabular-nums; }
   .br { display: inline-flex; align-items: center; gap: 4px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
+  .bn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .br:hover { background: var(--glass); color: var(--txt); }
 </style>

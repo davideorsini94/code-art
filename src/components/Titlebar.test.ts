@@ -58,6 +58,24 @@ describe('Titlebar', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('doppio clic sul widget progetto (il primo clic ha già aperto il menu): rinomina', async () => {
+    projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
+    render(Titlebar)
+    const w = screen.getByRole('button', { name: 'Progetto demo' })
+    await fireEvent.click(w, { detail: 1 })
+    await fireEvent.click(w, { detail: 2 })
+    expect(screen.getByLabelText('Nome del progetto')).toBeTruthy()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('Esc chiude il menu del progetto', async () => {
+    projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
+    render(Titlebar)
+    await fireEvent.click(screen.getByRole('button', { name: 'Progetto demo' }))
+    await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('più repository su branch diversi: il widget dice quanti sono e apre il menu dei repository', async () => {
     projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
     projectStore.branch = 'main'

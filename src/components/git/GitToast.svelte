@@ -38,7 +38,7 @@
 {/if}
 
 <style>
-  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; align-items: flex-start; gap: 10px; max-width: 420px; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-pop); border: 1px solid var(--edge); box-shadow: var(--panel-shadow); font-size: 12px; color: var(--txt); }
+  .toast { position: fixed; right: 16px; bottom: 40px; z-index: 50; display: flex; align-items: flex-start; gap: 10px; max-width: 420px; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-pop); border: 1px solid var(--edge); box-shadow: var(--panel-shadow); font-size: 12px; color: var(--txt); }
   .msg { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .err { color: var(--err); }
   .link, .x { padding: 0; border: 0; background: none; color: var(--dim); font: inherit; cursor: pointer; }

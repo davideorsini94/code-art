@@ -15,7 +15,7 @@
 {/if}
 
 <style>
-  .foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 9px 4px 2px; margin-top: 6px; border-top: 1px solid var(--edge-soft); }
+  .foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 9px 12px 10px; margin-top: 6px; border-top: 1px solid var(--edge-soft); }
   .rule { display: flex; justify-content: flex-end; }
   .rule:empty { display: none; }
 </style>

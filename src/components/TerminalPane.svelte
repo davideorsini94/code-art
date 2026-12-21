@@ -500,10 +500,10 @@
 {/if}
 
 <style>
-  .term-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; border-top: 1px solid var(--edge-soft); }
+  .term-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .tabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0; flex: none; overflow-x: auto; }
   .tab {
-    display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; border-radius: 8px 8px 0 0;
+    display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; border-radius: 0;
     font-size: 12px; color: var(--dim); cursor: default; white-space: nowrap; transition: background var(--dur);
   }
   .tab:hover { background: var(--glass); }
