@@ -111,6 +111,18 @@ pub async fn conv_set_model(app: AppHandle, window: Webview, session_id: String,
     with_engine(app, window, move |e, pid| e.set_model(pid, &session_id, &model)).await
 }
 
+/// Accende o spegne Remote Control della conversazione; restituisce lo stato (poi segue su `conv:remote`).
+#[tauri::command]
+pub async fn conv_remote_control(app: AppHandle, window: Webview, session_id: String, enabled: bool) -> Result<crate::claude::remote::RemoteStatus> {
+    with_engine(app, window, move |e, pid| e.remote_control(pid, &session_id, enabled)).await
+}
+
+/// Remote Control acceso nelle conversazioni del progetto (dopo un ricaricamento della pagina).
+#[tauri::command]
+pub async fn conv_remote_states(app: AppHandle, window: Webview) -> Result<Vec<(String, crate::claude::remote::RemoteStatus)>> {
+    with_engine(app, window, move |e, pid| Ok(e.remote_states(pid))).await
+}
+
 #[tauri::command]
 pub async fn conv_set_effort(app: AppHandle, window: Webview, session_id: String, effort: String) -> Result<()> {
     with_engine(app, window, move |e, pid| e.set_effort(pid, &session_id, &effort)).await

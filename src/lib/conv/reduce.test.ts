@@ -152,6 +152,17 @@ describe('reconcile', () => {
       { kind: 'turnEnd', contextUsedPct: 12, isError: false },
     ])
 
+  it('gli avvisi di Code Art (non nel file) restano dove erano comparsi', () => {
+    const notice = { kind: 'user' as const, id: 'notice:1', text: '[Code Art] Remote Control attivo', images: [] }
+    const before = { ...initialState([hist[0]]) }
+    const withNotice = { ...before, items: [...before.items, notice, { kind: 'assistant' as const, id: 'msg:0', text: 'ciao a' }] }
+    const r = reconcile(withNotice, hist)
+    expect(r.items.map((i) => i.id)).toEqual(['u', 'notice:1', 'uuid-1'])
+    // senza nulla prima che sia nel file: in cima
+    const first = reconcile({ ...initialState([]), items: [notice] }, hist)
+    expect(first.items.map((i) => i.id)).toEqual(['notice:1', 'u', 'uuid-1'])
+  })
+
   it('replaces items with history, no duplicated or cut text', () => {
     const r = reconcile(live(), hist)
     expect(r.items.filter((i) => i.kind === 'assistant')).toEqual([{ kind: 'assistant', id: 'uuid-1', text: 'ciao a te' }])

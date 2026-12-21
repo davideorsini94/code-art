@@ -30,6 +30,7 @@
   import { guardWindowDrops } from './lib/dropguard'
   import { onMount, untrack } from 'svelte'
   import { onFindKey } from './lib/find/zones'
+  import { remote } from './lib/stores/remote.svelte'
   import { terminals } from './lib/stores/terminals.svelte'
   import { tooltip } from './lib/tooltip'
   import { clampWidths, editorColumnShown, gridTemplate, loadLayout, saveLayout, MIN_WIDTH, type ResizableCol } from './lib/layout'
@@ -56,6 +57,7 @@
       const p = projectStore.project
       if (!p) return
       sidebar.bind(p.id)
+      void remote.init(p.id)
       // una volta per finestra: gli eventi delle conversazioni arrivano anche a colonna chiusa
       void chat.start(p.id)
       void conversations.start(p.id)

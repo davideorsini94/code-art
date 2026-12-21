@@ -6,6 +6,7 @@ pub mod delete;
 pub mod engine;
 pub mod locate;
 pub mod protocol;
+pub mod remote;
 pub mod sessions;
 pub mod state;
 pub mod titles;

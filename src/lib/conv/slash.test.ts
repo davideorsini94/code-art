@@ -41,3 +41,11 @@ describe('completeSlash', () => {
     expect(completeSlash('/co', 3, 'compact')).toEqual({ text: '/compact ', cursor: 9 })
   })
 })
+
+describe('comandi di Code Art nel completamento', () => {
+  it('/remote-control c\'è sempre, una volta sola', async () => {
+    const { withAppCommands } = await import('./slash')
+    expect(withAppCommands(['compact', 'help'])).toContain('remote-control')
+    expect(withAppCommands(['remote-control', 'help']).filter((c) => c === 'remote-control')).toHaveLength(1)
+  })
+})

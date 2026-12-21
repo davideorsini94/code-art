@@ -8,6 +8,7 @@
   import Composer from './Composer.svelte'
   import LimitsBanner from './LimitsBanner.svelte'
   import ArtifactsButton from './ArtifactsButton.svelte'
+  import RemoteChip from './RemoteChip.svelte'
   import ConvTabs from './ConvTabs.svelte'
   import { conversations } from '../lib/stores/conversations.svelte'
   import { chat } from '../lib/stores/chat.svelte'
@@ -266,7 +267,7 @@
       <div class="chatH">
         <span class="dot {dotClass}" aria-hidden="true" use:tooltip={STATUS_TIP[conv.status]}></span>
         <span class="title" use:tooltip={convTitle(conv.title)}>{convTitle(conv.title)}</span>
-        {#if cs}<ArtifactsButton items={cs.items} />{/if}
+        <span class="tools"><RemoteChip sessionId={conv.sessionId} />{#if cs}<ArtifactsButton items={cs.items} />{/if}</span>
       </div>
       {#if conv.prevTitle}
         <div class="was">
@@ -314,6 +315,7 @@
   .pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   header { flex: none; }
   .chatH { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 9px; }
+  .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
   .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .was { color: var(--faint); font-size: 11px; margin: 2px 0 0 17px; }
   .listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 10px; }

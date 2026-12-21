@@ -80,6 +80,9 @@ pub enum ClaudeEvent {
     /// La CLI ha preso in carico un messaggio dell'utente (`--replay-user-messages`): all'inizio di un turno o, se
     /// arriva mentre Claude lavora, infilato nel turno in corso. I messaggi si prendono in ordine di invio.
     UserEcho { text: String },
+    /// Stato di Remote Control della conversazione (`system/bridge_state`): `ready`, `connected`, `reconnecting`,
+    /// `disconnected`… come lo scrive la CLI (chi consuma tratta un valore sconosciuto come «in collegamento»).
+    Bridge { state: String },
     /// La CLI ha cambiato da sé la modalità dei permessi (`system/status` con `permissionMode`, es. uscendo dal piano).
     PermissionMode { mode: String },
     /// Un agente in esecuzione (righe `system/task_*`): avvio, avanzamento, fine. Ogni riga porta solo una parte dei
@@ -213,6 +216,10 @@ fn parse_system(v: &Value, line: &str) -> Vec<ClaudeEvent> {
     }
     if let Some(task) = sub.and_then(|sub| parse_task(v, sub)) {
         return vec![task];
+    }
+    if sub == Some("bridge_state") {
+        return v.get("state").and_then(Value::as_str).filter(|x| !x.is_empty())
+            .map(|x| vec![ClaudeEvent::Bridge { state: x.to_string() }]).unwrap_or_default();
     }
     if sub == Some("status") {
         return v.get("permissionMode").and_then(Value::as_str).filter(|m| !m.is_empty())
@@ -487,6 +494,19 @@ fn parse_control_response(v: &Value) -> ClaudeEvent {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn bridge_state_lines_become_bridge_events() {
+        let l = r#"{"type":"system","subtype":"bridge_state","state":"connected","bridge_epoch":1,"session_id":"s"}"#;
+        assert_eq!(parse_line(l), vec![ClaudeEvent::Bridge { state: "connected".into() }]);
+        let l = r#"{"type":"system","subtype":"bridge_state","state":"ready"}"#;
+        assert_eq!(parse_line(l), vec![ClaudeEvent::Bridge { state: "ready".into() }]);
+        // senza stato: niente
+        assert!(parse_line(r#"{"type":"system","subtype":"bridge_state"}"#).is_empty());
+        let json = serde_json::to_value(ClaudeEvent::Bridge { state: "connected".into() }).unwrap();
+        assert_eq!(json, serde_json::json!({"kind": "bridge", "state": "connected"}));
+    }
+
     use super::*;
 
     fn fixture(name: &str) -> Vec<ClaudeEvent> {
@@ -511,6 +531,7 @@ mod tests {
             ClaudeEvent::TurnEnd { .. } => "turnEnd",
             ClaudeEvent::ControlResponse { .. } => "controlResponse",
             ClaudeEvent::RateLimit { .. } => "rateLimit",
+            ClaudeEvent::Bridge { .. } => "bridge",
             ClaudeEvent::Task { .. } => "task",
             ClaudeEvent::PermissionMode { .. } => "permissionMode",
             ClaudeEvent::UserEcho { .. } => "userEcho",

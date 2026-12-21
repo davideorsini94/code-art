@@ -528,6 +528,24 @@ Altri messaggi di controllo verificati:
 
 ---
 
+### 8.1 Remote Control (`remote_control`, non documentato)
+
+Verificato il 2026-12-21 con la CLI 2.1.353 (sessione usa e getta, `--no-session-persistence`). Non è nella
+documentazione pubblica: può cambiare con un aggiornamento della CLI.
+
+```json
+{"type":"control_request","request_id":"host_req_7","request":{"subtype":"remote_control","enabled":true}}
+```
+
+- Risposta di successo: `{"subtype":"success","request_id":"host_req_7","response":{"session_url":"https://claude.ai/code/session_…","connect_url":"…","environment_id":"","bridge_epoch":1,"bridge_session_id":"cse_…","keeps_session_on_exit":false}}`.
+- Poi righe `{"type":"system","subtype":"bridge_state","state":"ready"}` e `…"state":"connected"` (evento `bridge`).
+- `enabled:false` → successo senza dati. Un rifiuto (piano, login non claude.ai, criterio dell'organizzazione) è una
+  risposta d'errore con il messaggio della CLI.
+- Vive con il processo: chiuso il processo (uscita dall'app, modifica di un messaggio, archiviazione, crash) Remote
+  Control è spento.
+- Gli id delle richieste ripartono da `host_req_1` a ogni processo: lo stato lo tiene il core per processo
+  (`claude::remote`), abbina la risposta solo alla sua richiesta e manda alla pagina `conv:remote`.
+
 ## 9. Fine turno e uso del contesto
 
 ```json
