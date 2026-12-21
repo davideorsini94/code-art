@@ -32,14 +32,17 @@ describe('editor column', () => {
   const w = { sidebar: 260, conv: 460 }
   it('is shown with the editor as the flexible column when there are files or terminals', () => {
     expect(editorColumnShown([], true)).toBe(true)
-    expect(gridTemplate(w, [], true)).toBe('46px 260px 6px 460px 6px minmax(240px, 1fr)')
+    expect(gridTemplate(w, [], true)).toBe('40px 260px 1px 460px 1px minmax(240px, 1fr)')
   })
   it('is closed without files and terminals: the conversation takes the free space', () => {
     expect(editorColumnShown([], false)).toBe(false)
-    expect(gridTemplate(w, [], false)).toBe('46px 260px 6px minmax(240px, 1fr) 0px')
+    expect(gridTemplate(w, [], false)).toBe('40px 260px 1px minmax(240px, 1fr) 0px')
   })
   it('closed with the conversation hidden: the side panel takes the free space', () => {
-    expect(gridTemplate(w, ['conv'], false)).toBe('46px minmax(240px, 1fr) 0px 0px 0px')
+    expect(gridTemplate(w, ['conv'], false)).toBe('40px minmax(240px, 1fr) 0px 0px 0px')
+  })
+  it('finestra piatta: niente margini, barra di icone da 40px e linee da 1px', () => {
+    expect(EDITOR_RESERVE).toBe(40 + 2 * 1 + 240)
   })
   it('stays shown (empty) when every other column is closed, so the window is never blank', () => {
     expect(editorColumnShown(['sidebar', 'conv'], false)).toBe(true)

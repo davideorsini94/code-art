@@ -105,3 +105,12 @@ describe('Rail views', () => {
     expect(terminals.visible).toBe(false)
   })
 })
+
+describe('Rail come barra di IntelliJ', () => {
+  it('due gruppi separati da una lineetta: viste del codice e chat | strumenti', () => {
+    render(Rail, { collapsed: new Set<string>(), ontoggle: () => {} })
+    const nav = screen.getByRole('navigation')
+    const order = [...nav.querySelectorAll('button, [role="separator"]')].map((e) => e.getAttribute('aria-label') ?? '|')
+    expect(order).toEqual(['Esplora', 'Cerca', 'Git', 'Conversazioni', '|', 'SSH', 'Database', 'Terminale', 'Conversazione', 'Impostazioni'])
+  })
+})

@@ -30,8 +30,10 @@
   }
 </script>
 
-<nav class="glass rail">
-  {#each views as v (v.id)}
+<!-- barra di icone come IntelliJ: piatta, attaccata al bordo, due gruppi separati da una lineetta -->
+<nav class="rail">
+  {#each views as v, i (v.id)}
+    {#if i === 4}<span class="sep" role="separator"></span>{/if}
     {@const active = sidebarOpen && sidebar.view === v.id}
     <button
       class:on={active}
@@ -70,12 +72,14 @@
 </nav>
 
 <style>
-  .rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; }
+  .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--bg-top); border-right: 1px solid var(--edge-soft); }
+  .sep { width: 20px; height: 1px; margin: 4px 0; background: var(--edge-soft); }
   button {
-    width: 32px; height: 32px; border-radius: 10px; border: 0; background: none;
+    width: 30px; height: 30px; border-radius: 6px; border: 0; background: none;
     display: grid; place-items: center; font-size: 15px; color: var(--dim); cursor: pointer;
     transition: background var(--dur) ease, color var(--dur) ease;
   }
-  button.on { background: var(--glass2); color: var(--txt); box-shadow: inset 0 1px 0 var(--hi); }
+  button:hover { background: var(--glass); color: var(--txt); }
+  button.on { background: var(--glass2); color: var(--txt); }
   .bottom { margin-top: auto; }
 </style>

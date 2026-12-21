@@ -5,6 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('../lib/stores/sidebar.svelte', () => ({ sidebar: { view: 'git' } }))
 vi.mock('./FileTree.svelte', () => ({ default: () => {} }))
 vi.mock('./SearchPanel.svelte', () => ({ default: () => {} }))
+vi.mock('./ConvList.svelte', () => ({ default: () => {} }))
+vi.mock('./ssh/SshPanel.svelte', () => ({ default: () => {} }))
+vi.mock('./SettingsPanel.svelte', () => ({ default: () => {} }))
 const dbLoaded = vi.hoisted(() => ({ n: 0 }))
 vi.mock('./db/DbPanel.svelte', () => {
   dbLoaded.n++
@@ -43,4 +46,15 @@ it('i limiti d\'utilizzo restano in fondo alla colonna qualunque vista sia apert
     cleanup()
   }
   usage.windows = []
+})
+
+it('ogni vista ha in alto il suo titolo, come le finestre strumenti di IntelliJ', async () => {
+  const { sidebar } = await import('../lib/stores/sidebar.svelte')
+  const titles = { files: 'Esplora', search: 'Cerca', git: 'Git', convs: 'Conversazioni', ssh: 'Server SSH', db: 'Database', settings: 'Impostazioni' } as const
+  for (const [view, title] of Object.entries(titles)) {
+    sidebar.view = view as typeof sidebar.view
+    render(SidebarView)
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(title)
+    cleanup()
+  }
 })

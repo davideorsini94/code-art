@@ -40,7 +40,7 @@ vi.mock('../lib/monaco', () => {
     }
   }
   const ed = () => ({
-    onDidChangeModelContent: () => ({ dispose() {} }), getValue: () => '',
+    onDidChangeModelContent: () => ({ dispose() {} }), onDidChangeCursorPosition: () => ({ dispose() {} }), getValue: () => '',
     addCommand() {}, updateOptions() {}, setModel() {}, getModel: () => null, dispose() {}, setValue() {},
     createDecorationsCollection: () => ({ set() {}, clear() {} }),
     changeViewZones: (cb: (a: { addZone: (z: { afterLineNumber: number; domNode: HTMLElement }) => string; removeZone: (id: string) => void }) => void) =>
@@ -123,6 +123,20 @@ describe('EditorPane markdown tabs', () => {
     flushSync()
     expect(screen.queryByRole('radiogroup')).toBeNull()
     expect(screen.getByTestId('editors').classList.contains('hidden')).toBe(false)
+  })
+
+  it('la barra di stato riceve la posizione del cursore solo con il testo visibile', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    render(EditorPane)
+    await editor.open('/Users/dev/app/main.rs')
+    flushSync()
+    await vi.waitFor(() => expect(editor.cursor).toEqual({ line: expect.any(Number), col: 1 }))
+    editor.addBrowser({ id: 'browser-9', url: 'https://claude.ai/new', title: 'Claude', loading: false, canBack: false, canForward: false, active: true })
+    flushSync()
+    expect(editor.cursor).toBeNull()
+    editor.requestClose('browser:browser-9')
+    flushSync()
+    vi.unstubAllGlobals()
   })
 
   it('opens images without reading them as text, and "Apri come testo" reopens an SVG as text', async () => {

@@ -66,7 +66,6 @@
 
 <div class="panel">
   <div class="head">
-    <span class="title">Server SSH</span>
     <button class="add" aria-label="Aggiungi server" use:tooltip={'Aggiungi un server'} onclick={() => (form = { server: null })}><Icon name="plus" size={14} /> server</button>
   </div>
 
@@ -141,8 +140,7 @@
 
 <style>
   .panel { height: 100%; overflow: auto; font-size: 12.5px; }
-  .head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; }
-  .title { font-weight: 650; }
+  .head { display: flex; align-items: center; justify-content: flex-end; padding: 4px 4px 8px; }
   .list { list-style: none; margin: 0; padding: 0 4px; }
   .empty { margin: 0; padding: 16px; color: var(--faint); text-align: center; }
   /* pannello stretto: i pulsanti vanno sotto, a destra, invece di coprire nome ed etichetta */

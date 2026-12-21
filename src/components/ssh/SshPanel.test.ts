@@ -197,3 +197,9 @@ describe('RemoteTree', () => {
     await waitFor(() => expect(ipc.sshRename).toHaveBeenCalledWith('a', '/home/dev/a b', '/home/dev/src/a b'))
   })
 })
+
+it('il titolo "Server SSH" lo mette l\'intestazione della colonna, non il pannello', () => {
+  render(SshPanel)
+  expect(screen.queryByText('Server SSH')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Aggiungi server' })).toBeTruthy()
+})

@@ -125,6 +125,8 @@ class EditorStore {
   split = $state(false)
   /** Posizione da mostrare appena la scheda `key` ha il suo modello (la consuma `EditorPane`). */
   reveal = $state<{ key: string; line: number; col: number } | null>(null)
+  /** Posizione del cursore nell'editor di testo visibile (la imposta `EditorPane`), per la barra di stato. */
+  cursor = $state<{ line: number; col: number } | null>(null)
   /** Testo selezionato nell'editor con il focus (lo imposta `EditorPane`); vuoto altrimenti. */
   activeSelection: (() => string) | null = null
   /** Modo di visualizzazione dei file markdown, ricordato per file finché l'app resta aperta. */

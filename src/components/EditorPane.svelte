@@ -44,6 +44,20 @@
   const mdActive = $derived(active && active.viewer === 'markdown' && !active.error && !active.diff ? active : undefined)
   const mdMode = $derived<MarkdownMode>(mdActive ? editor.modeOf(mdActive.path) : 'edit')
   const showCode = $derived(!!active && isTextTab(active) && (!mdActive || mdMode !== 'preview'))
+  // barra di stato: cursore solo con il testo visibile; al cambio di scheda si rilegge dopo il cambio di modello
+  $effect(() => {
+    const on = showCode
+    void editor.active
+    void monaco // l'editor nasce dopo il caricamento di Monaco: si rilegge allora
+    if (!on) {
+      editor.cursor = null
+      return
+    }
+    queueMicrotask(() => {
+      const p = main?.getPosition()
+      editor.cursor = showCode && p ? { line: p.lineNumber, col: p.column } : null
+    })
+  })
   const showPreview = $derived(!!mdActive && mdMode !== 'edit')
   const showBinary = $derived(!!active && !active.query && !active.diff && !active.remote && (active.viewer === 'binary' || active.error === 'too_large' || active.error === 'not_text'))
   const showViewer = $derived(!!active && !active.query && !active.diff && !active.error && isBinaryViewer(active.viewer) && active.viewer !== 'binary')
@@ -139,6 +153,10 @@
       const model = ed.getModel()
       return ed.hasTextFocus() && sel && model && !sel.isEmpty() ? model.getValueInRange(sel) : ''
     }
+    // posizione del cursore per la barra di stato
+    ed.onDidChangeCursorPosition((e) => {
+      if (showCode) editor.cursor = { line: e.position.lineNumber, col: e.position.column }
+    })
     diffEd = monaco.editor.createDiffEditor(diffEl, { ...options, readOnly: true, originalEditable: false, renderSideBySide: true })
     addSave(diffEd.getModifiedEditor(), monaco)
   })
@@ -566,7 +584,7 @@
   .qwrap.hidden { display: none; }
   .tabs { display: flex; align-items: center; gap: 2px; padding: 6px 6px 0; overflow-x: auto; flex: none; }
   .tab {
-    display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 8px 8px 0 0;
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 0;
     font-size: 12px; color: var(--dim); cursor: default; white-space: nowrap; transition: background var(--dur);
   }
   .tab:hover { background: var(--glass); }

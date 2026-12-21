@@ -59,7 +59,7 @@
 <section class="group" aria-label={title}>
   <div class="head">
     <button class="toggle" aria-expanded={open} use:tooltip={open ? 'Comprimi l’elenco' : 'Espandi l’elenco'} onclick={() => (open = !open)}>
-      <span class="chev"><Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /></span>{title}<span class="count">{entries.length}</span>
+      <span class="chev"><Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} /></span><span class="ttl">{title}</span><span class="count">{entries.length}</span>
     </button>
     <span class="acts">
       {#if staged}
@@ -103,16 +103,17 @@
 <style>
   .group { font-size: 12px; }
   .head { display: flex; align-items: center; justify-content: space-between; }
-  .toggle { display: flex; align-items: center; gap: 5px; flex: 1; padding: 3px 2px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; text-align: left; }
+  .toggle { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 3px 2px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; text-align: left; }
   .chev { width: 10px; font-size: 10px; color: var(--faint); }
-  .count { padding: 0 6px; border-radius: 999px; background: var(--glass2); color: var(--dim); font-size: 10.5px; font-weight: 400; letter-spacing: 0; }
+  .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { flex: none; padding: 0 6px; border-radius: 999px; background: var(--glass2); color: var(--dim); font-size: 10.5px; font-weight: 400; letter-spacing: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
   .row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
   .row:hover { background: var(--glass); }
   .main { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 2px 4px; border: 0; background: none; color: var(--txt); font: inherit; cursor: pointer; text-align: left; }
   .fname { white-space: nowrap; }
   .fdir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
-  .acts { display: flex; gap: 1px; }
+  .acts { display: flex; flex: none; gap: 1px; }
   .acts button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--dim); font: inherit; cursor: pointer; }
   .acts button:hover:not(:disabled) { background: var(--glass2); color: var(--txt); }
   .acts button:disabled { opacity: 0.4; cursor: not-allowed; }
