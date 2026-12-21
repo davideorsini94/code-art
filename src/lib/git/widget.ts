@@ -27,3 +27,13 @@ export function branchLabel(repos: string[], status: Record<string, GitRepoStatu
   const [only] = names
   return names.size === 1 && only !== '\0' ? only : `${repos.length} repository`
 }
+
+const norm = (p: string) => p.replace(/\/+$/, '')
+
+/** Nome di un repository nel pannello Git e nel menu dei repository: percorso relativo alla cartella del
+ *  progetto che lo contiene (`api`, `apps/web`); la cartella stessa, per nome. */
+export function repoTitle(repo: string, folders: string[]): string {
+  const r = norm(repo)
+  const f = folders.map(norm).find((f) => r.startsWith(`${f}/`))
+  return f ? r.slice(f.length + 1) : (r.split('/').pop() ?? repo)
+}

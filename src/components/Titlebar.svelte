@@ -13,6 +13,7 @@
   import { ssh } from '../lib/stores/ssh.svelte'
   import { editor } from '../lib/stores/editor.svelte'
   import BranchPicker from './git/BranchPicker.svelte'
+  import RepoBranches from './git/RepoBranches.svelte'
   import { github } from '../lib/stores/github.svelte'
   import { projectPickAndOpen } from '../lib/ipc'
   import { branchLabel, initials, tintOf } from '../lib/git/widget'
@@ -122,6 +123,11 @@
     <button class="ic" aria-label="Cerca" use:tooltip={{ text: 'Cerca file, conversazioni e comandi', shortcut: '⌘K' }} onclick={() => palette.show('all')}><Icon name="search" size={15} /></button>
   {/if}
 </header>
+{#if git.reposOpen}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il menu" onpointerdown={() => (git.reposOpen = false)}></div>
+  <div class="pop"><RepoBranches /></div>
+{/if}
 {#if projMenu}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il menu" onpointerdown={() => (projMenu = false)}></div>

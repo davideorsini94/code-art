@@ -36,3 +36,12 @@ describe('widget branch', () => {
     expect(branchLabel(['/a', '/b'], { '/a': st('main'), '/b': st(null, true) }, 'main')).toBe('2 repository')
   })
 })
+
+describe('nome del repository', () => {
+  it('percorso relativo alla cartella del progetto che lo contiene; la cartella stessa per nome', async () => {
+    const { repoTitle } = await import('./widget')
+    expect(repoTitle('/Users/dev/w/api', ['/Users/dev/w'])).toBe('api')
+    expect(repoTitle('/Users/dev/w/apps/web/', ['/Users/dev/w/'])).toBe('apps/web')
+    expect(repoTitle('/Users/dev/w', ['/Users/dev/w'])).toBe('w')
+  })
+})

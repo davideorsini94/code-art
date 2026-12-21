@@ -9,6 +9,7 @@
   import { git, stagedEntries, unstagedEntries } from '../../lib/stores/git.svelte'
   import { terminals } from '../../lib/stores/terminals.svelte'
   import { projectStore } from '../../lib/stores/project.svelte'
+  import { repoTitle } from '../../lib/git/widget'
 
   const trusted = $derived(projectStore.untrusted.length === 0)
   const folders = $derived(projectStore.project?.folders ?? [])
@@ -18,12 +19,7 @@
   /** Gruppi calcolati una volta per cambio di stato (non a ogni rendering). */
   const groups = $derived(Object.fromEntries(git.repos.map((r) => [r, git.status[r] ? { staged: stagedEntries(git.status[r]), unstaged: unstagedEntries(git.status[r]) } : null])))
   const name = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? p
-  /** Titolo di una sezione: percorso relativo alla cartella del progetto che la contiene (`suis-be`, `apps/web`); la cartella stessa, per nome. */
-  function title(repo: string) {
-    const r = norm(repo)
-    const f = folders.map(norm).find((f) => r.startsWith(`${f}/`))
-    return f ? r.slice(f.length + 1) : name(repo)
-  }
+  const title = (repo: string) => repoTitle(repo, folders)
   /** Un solo repository, ed è la cartella del progetto: niente intestazione né chiusura. */
   const plain = $derived(git.repos.length === 1 && folders.some((f) => norm(f) === norm(git.repos[0])))
   /** Scelta dell'utente per sezione; senza scelta, aperta solo se ci sono modifiche. */

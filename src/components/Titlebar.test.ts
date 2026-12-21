@@ -58,7 +58,7 @@ describe('Titlebar', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('più repository su branch diversi: il widget dice quanti sono', () => {
+  it('più repository su branch diversi: il widget dice quanti sono e apre il menu dei repository', async () => {
     projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
     projectStore.branch = 'main'
     const prev = { repos: git.repos, status: git.status }
@@ -66,7 +66,9 @@ describe('Titlebar', () => {
     git.repos = ['/Users/dev/demo/api', '/Users/dev/demo/web']
     git.status = { '/Users/dev/demo/api': st('main'), '/Users/dev/demo/web': st('dev') }
     render(Titlebar)
-    expect(screen.getByRole('button', { name: /2 repository/ })).toBeTruthy()
+    await fireEvent.click(screen.getByRole('button', { name: /2 repository/ }))
+    expect(await screen.findByRole('dialog', { name: 'Repository' })).toBeTruthy()
+    git.reposOpen = false
     git.repos = prev.repos
     git.status = prev.status
     projectStore.branch = null
