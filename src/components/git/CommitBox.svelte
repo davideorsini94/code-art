@@ -55,7 +55,8 @@
   textarea { resize: vertical; min-height: 40px; padding: 6px 8px; border-radius: 8px; background: var(--well); border: 1px solid var(--edge-soft); color: var(--txt); font: inherit; font-size: 12px; outline: 0; }
   textarea:focus { border-color: var(--accent); }
   textarea::placeholder { color: var(--faint); }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
+  .row .go { margin-left: auto; }
   label { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--dim); cursor: pointer; }
   .go { padding: 4px 12px; border-radius: 8px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--txt); font: inherit; font-size: 12px; cursor: pointer; }
   .go:hover:not(:disabled) { background: var(--accent-line); }

@@ -24,6 +24,9 @@
   let errorTimer: ReturnType<typeof setTimeout> | undefined
 
   let projMenu = $state(false)
+  let branchEl = $state<HTMLButtonElement>()
+  /** I menu del branch si aprono sotto il widget branch. */
+  const popLeft = $derived(git.reposOpen || git.picker ? Math.max(8, branchEl?.getBoundingClientRect().left ?? 90) : 90)
   const label = $derived(branchLabel(git.repos, git.status, projectStore.branch))
   const multi = $derived(git.repos.length > 1)
 
@@ -105,7 +108,7 @@
   {/if}
   {#if renameError}<span class="err" role="alert">{renameError}</span>{/if}
   {#if label}
-    <button class="w branch" aria-label={`Branch: ${label}`} use:tooltip={multi ? 'Branch dei repository del progetto' : 'Cambia branch'} onclick={openPicker}>
+    <button bind:this={branchEl} class="w branch" aria-label={`Branch: ${label}`} use:tooltip={multi ? 'Branch dei repository del progetto' : 'Cambia branch'} onclick={openPicker}>
       <Icon name="branch" size={13} /><span class="name">{label}</span><Icon name="chevronDown" size={12} />
     </button>
   {/if}
@@ -126,7 +129,7 @@
 {#if git.reposOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il menu" onpointerdown={() => (git.reposOpen = false)}></div>
-  <div class="pop"><RepoBranches /></div>
+  <div class="pop" style:left="{popLeft}px"><RepoBranches /></div>
 {/if}
 {#if projMenu}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -140,7 +143,7 @@
 {#if git.picker}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div use:overlay class="backdrop" data-no-tooltip="copertura invisibile: un clic fuori chiude il selettore" onpointerdown={() => git.closePicker()}></div>
-  <div class="pop">
+  <div class="pop" style:left="{popLeft}px">
     {#key `${git.picker.repo}:${git.picker.mode}`}
       <BranchPicker repo={git.picker.repo} mode={git.picker.mode} onclose={() => git.closePicker()} />
     {/key}

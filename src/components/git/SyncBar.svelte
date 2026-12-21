@@ -38,7 +38,7 @@
 {/if}
 
 <style>
-  .sync { display: flex; align-items: center; gap: 4px; }
+  .sync { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
   .spacer { flex: 1; }
   .branch { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--edge-soft); background: var(--glass); color: var(--txt); font: inherit; font-size: 12px; font-family: ui-monospace, Menlo, monospace; cursor: pointer; }
   .branch:hover { background: var(--glass2); }

@@ -97,7 +97,13 @@
 </div>
 
 <style>
-  .git { display: flex; flex-direction: column; gap: 10px; padding: 8px; height: 100%; min-height: 0; overflow-y: auto; font-size: 12px; color: var(--txt); }
+  .git { display: flex; flex-direction: column; gap: 10px; padding: 8px; height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; font-size: 12px; color: var(--txt); container-type: inline-size; }
+  /* colonna stretta: il nome del repository prende la prima riga, branch e azioni vanno sotto (niente sovrapposizioni) */
+  @container (max-width: 240px) {
+    .head { flex-wrap: wrap; row-gap: 2px; }
+    .head .toggle { flex-basis: 100%; }
+    .head .branch { max-width: 100%; }
+  }
   .repo { display: flex; flex-direction: column; gap: 8px; }
   .head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .toggle { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--txt); font: inherit; font-weight: 650; cursor: pointer; text-align: left; }

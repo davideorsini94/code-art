@@ -101,7 +101,7 @@
             </li>
           {/each}
           {#if !branches[repo] && !loadError[repo]}<li class="empty">Carico i branch…</li>{/if}
-          <li><button class="br new" use:tooltip={`Crea un nuovo branch in ${name}`} onclick={() => create(repo)}>Nuovo branch…</button></li>
+          <li><button class="br new" use:tooltip={`Crea un nuovo branch in ${name}`} onclick={() => create(repo)}><span class="mark" aria-hidden="true"></span>Nuovo branch…</button></li>
         </ul>
       {/if}
     {/each}
