@@ -1,3 +1,4 @@
+import { remote } from './remote.svelte'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { convAnswer, convEdit, convHistory, convPending } from '../ipc'
 import { listenProject } from '../events'
@@ -165,6 +166,8 @@ class ChatStore {
 
   private onEvent({ sessionId, event }: ConvEventPayload) {
     if (event.kind === 'init') conversations.setInit(sessionId, event.slashCommands, event.model)
+    // Remote Control: risposte alle sue richieste e stati del collegamento, da qualunque conversazione
+    remote.onEvent(sessionId, event)
     // limiti dell'account: da qualunque conversazione, anche non aperta
     if (event.kind === 'rateLimit') return usage.set(event.windows)
     // risposta di `initialize`: l'elenco dei modelli dell'account, da qualunque conversazione

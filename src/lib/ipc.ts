@@ -81,6 +81,8 @@ export const convEdit = (sessionId: string, messageId: string, text: string, res
 export const convAnswer = (sessionId: string, requestId: string, choice: string) =>
   invoke<void>('conv_answer', { sessionId, requestId, choice })
 export const convInterrupt = (sessionId: string) => invoke<void>('conv_interrupt', { sessionId })
+/** Accende o spegne Remote Control della conversazione; l'id della richiesta (la risposta arriva come `controlResponse`). */
+export const convRemoteControl = (sessionId: string, enabled: boolean) => invoke<string | null>('conv_remote_control', { sessionId, enabled })
 export const convSetModel = (sessionId: string, model: string) => invoke<void>('conv_set_model', { sessionId, model })
 export const convSetEffort = (sessionId: string, effort: string) => invoke<void>('conv_set_effort', { sessionId, effort })
 export const convSetPermissionMode = (sessionId: string, mode: string) =>

@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import { isRemoteCommand } from '../lib/conv/remote'
+  import { remote } from '../lib/stores/remote.svelte'
   import Icon from './Icon.svelte'
   import { onDestroy, tick } from 'svelte'
   import { chat } from '../lib/stores/chat.svelte'
@@ -11,7 +13,7 @@
   import { projectStore } from '../lib/stores/project.svelte'
   import { convInterrupt, convSaveAttachment, convSaveImage, convSend, convSetEffort, convSetModel, convSetPermissionMode } from '../lib/ipc'
   import { errorText } from '../lib/errors'
-  import { BUILTIN_COMMANDS, completeSlash, slashMatches } from '../lib/conv/slash'
+  import { BUILTIN_COMMANDS, completeSlash, slashMatches, withAppCommands } from '../lib/conv/slash'
   import { displayedModel, modelLabel, modelOptions, selectedModel } from '../lib/conv/model'
   import { models } from '../lib/stores/models.svelte'
   import { tooltip } from '../lib/tooltip'
@@ -30,7 +32,7 @@
   const working = $derived(conv.status === 'working')
   const untrusted = $derived(projectStore.untrusted.length > 0)
   const init = $derived(conversations.inits[sessionId])
-  const commands = $derived(init?.slashCommands?.length ? init.slashCommands : BUILTIN_COMMANDS)
+  const commands = $derived(withAppCommands(init?.slashCommands?.length ? init.slashCommands : BUILTIN_COMMANDS))
   const currentModel = $derived(displayedModel({ convModel: conv.model, initModel: init?.model ?? null, lastSetAt: modelSetAt[sessionId] ?? null, initAt: init?.at ?? null }))
   const modelOpts = $derived(modelOptions(currentModel, models.list))
   const modelValue = $derived(selectedModel(currentModel, models.list))
@@ -197,6 +199,13 @@
 
   async function send() {
     if (!canSend) return
+    // `/remote-control` (`/rc`) non va a Claude: accende Remote Control della conversazione (il core, non la CLI)
+    if (isRemoteCommand(text) && !thumbs.length && !files.length) {
+      text = ''
+      clearDraft(sessionId)
+      void remote.set(sessionId, true)
+      return
+    }
     busy = true
     error = null
     const sent = text

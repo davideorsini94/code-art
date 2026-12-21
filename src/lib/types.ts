@@ -63,6 +63,8 @@ export type ClaudeEvent =
   | { kind: 'todoDelta'; id: string; text: string | null; status: string | null }
   | { kind: 'turnEnd'; contextUsedPct: number | null; isError: boolean }
   | { kind: 'controlResponse'; requestId: string; ok: boolean; payload: unknown }
+  /** Stato di Remote Control (`system/bridge_state`): `ready`, `connected`, `disconnected`… */
+  | { kind: 'bridge'; state: string }
   | { kind: 'rateLimit'; windows: RateWindow[] }
   | { kind: 'permissionMode'; mode: string }
   | { kind: 'userEcho'; text: string }

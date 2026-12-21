@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
 vi.mock('../lib/ipc', () => ({
   convSend: vi.fn(async () => {}),
+  convRemoteControl: vi.fn(async () => 'host_req_1'),
   convInterrupt: vi.fn(async () => {}),
   convSetModel: vi.fn(async () => {}),
   convSetEffort: vi.fn(async () => {}),
@@ -55,6 +56,23 @@ describe('Composer', () => {
     await waitFor(() => expect(add).toHaveBeenCalledWith('s1', '<img src=x onerror=1> `rm -rf`', [], false, []))
     expect(ta.value).toBe('')
     expect(localStorage.getItem('codeart.draft.s1')).toBeNull()
+  })
+
+  it('/remote-control e /rc accendono Remote Control invece di andare a Claude', async () => {
+    const add = vi.spyOn(chat, 'addUser')
+    render(Composer, { conv: base })
+    const ta = screen.getByLabelText('Messaggio') as HTMLTextAreaElement
+    for (const cmd of ['/remote-control', ' /rc ']) {
+      vi.mocked(ipc.convSend).mockClear()
+      await fireEvent.input(ta, { target: { value: cmd } })
+      await fireEvent.keyDown(ta, { key: 'Enter', metaKey: true })
+      await waitFor(() => expect(ipc.convRemoteControl).toHaveBeenLastCalledWith('s1', true))
+      expect(ipc.convSend).not.toHaveBeenCalled()
+      expect(ta.value).toBe('')
+    }
+    expect(add).not.toHaveBeenCalled()
+    const { remote } = await import('../lib/stores/remote.svelte')
+    delete remote.states.s1
   })
 
   it('plain Enter does not send', async () => {

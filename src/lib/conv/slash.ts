@@ -1,6 +1,9 @@
 /** Comandi offerti finché la conversazione non ha un `init` (processo non ancora avviato in questa esecuzione). */
 export const BUILTIN_COMMANDS = ['compact', 'clear', 'model', 'help']
 
+/** Comandi che gestisce Code Art (non vanno a Claude): sempre nel completamento. */
+export const withAppCommands = (list: string[]) => (list.includes('remote-control') ? list : [...list, 'remote-control'])
+
 const MAX = 8
 const ACTIVE = /^\/([A-Za-z][\w:.-]*)?$/
 
