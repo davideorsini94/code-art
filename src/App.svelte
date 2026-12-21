@@ -224,7 +224,7 @@
     <div class="slot rail"><Rail {collapsed} ontoggle={toggle} /></div>
     {#each cols as { col, label } (col)}
       {#if !collapsed.has(col)}
-        <section class="glass col" data-slot={col} aria-label={label}>
+        <section class="col" data-slot={col} aria-label={label}>
           {#if col === 'sidebar'}<SidebarView />{/if}
           {#if col === 'conv'}
             <ClaudeMissing onresult={(f) => (claudeFound = f)} />
@@ -237,7 +237,7 @@
         <span></span><span></span>
       {/if}
     {/each}
-    <section class="surface-opaque col editor" class:hidden={!editorCol} data-slot="editor" aria-label="Editor" bind:this={editorSection}>
+    <section class="col editor" class:hidden={!editorCol} data-slot="editor" aria-label="Editor" bind:this={editorSection}>
       <div class="editor-area" class:hidden={!hasFiles && terminals.visible}><EditorPane /></div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="vhandle" class:hidden={!terminals.visible || !hasFiles} use:tooltip={'Trascina per ridimensionare il terminale'} onpointerdown={startTermResize}></div>
@@ -254,14 +254,17 @@
 
 <style>
   .app { display: flex; flex-direction: column; height: 100%; }
-  .body { flex: 1; min-height: 0; display: grid; padding: 10px; }
-  .col { min-width: 0; overflow: hidden; padding: 12px; }
+  /* finestra piatta come IntelliJ: colonne attaccate, una sola linea da 1px fra l'una e l'altra */
+  .body { flex: 1; min-height: 0; display: grid; }
+  .col { min-width: 0; overflow: hidden; padding: 12px; background: var(--surface-1); }
+  .col[data-slot='sidebar'] { padding: 0; }
   .col.editor { padding: 0; display: flex; flex-direction: column; }
   .editor-area { flex: 1; min-height: 0; }
   .term-area { flex: none; min-height: 0; }
   .term-area.full { flex: 1; }
-  .vhandle { flex: none; height: 5px; margin-top: -2px; cursor: row-resize; position: relative; z-index: 1; }
-  .vhandle:hover { background: var(--edge-soft); }
+  .vhandle { flex: none; height: 1px; background: var(--edge-soft); cursor: row-resize; position: relative; z-index: 1; }
+  .vhandle::after { content: ''; position: absolute; inset: -3px 0; }
+  .vhandle:hover { background: var(--accent-line); }
   .hidden, .col.editor.hidden { display: none; }
   .slot.rail { display: contents; }
   .welcome { flex: 1; display: grid; place-items: center; }
@@ -275,6 +278,8 @@
     color: inherit;
     cursor: pointer;
   }
-  .handle { cursor: col-resize; }
-  .handle:hover { background: var(--edge-soft); border-radius: 3px; }
+  /* la linea fra due colonne è la maniglia: area di presa invisibile più larga, si illumina al passaggio */
+  .handle { background: var(--edge-soft); cursor: col-resize; position: relative; z-index: 2; }
+  .handle::after { content: ''; position: absolute; inset: 0 -3px; }
+  .handle:hover { background: var(--accent-line); }
 </style>

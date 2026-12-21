@@ -43,7 +43,6 @@
 </script>
 
 <div class="panel">
-  <div class="head"><span class="title">Impostazioni</span></div>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 
   <fieldset>
@@ -68,8 +67,6 @@
 
 <style>
   .panel { height: 100%; overflow: auto; font-size: 12.5px; }
-  .head { display: flex; align-items: center; padding: 8px 12px; }
-  .title { font-weight: 650; }
   fieldset { border: 0; margin: 0; padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
   legend { padding: 0; font-weight: 600; color: var(--txt); }
   .note { margin: 2px 0 6px; color: var(--faint); font-size: 12px; line-height: 1.4; }

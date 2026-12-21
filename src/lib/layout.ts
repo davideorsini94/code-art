@@ -12,9 +12,13 @@ export const DEFAULT_LAYOUT: LayoutState = {
   collapsed: [],
 }
 
-/** Spazio orizzontale che non va alle colonne ridimensionabili: barra laterale (46), due maniglie (6), margini
- *  della griglia (20) e larghezza minima dell'editor (240, come `minmax(240px, 1fr)` in App). */
-export const EDITOR_RESERVE = 46 + 2 * 6 + 20 + 240
+/** Larghezza della barra di icone a sinistra e delle linee tra le colonne (finestra piatta, senza margini). */
+export const RAIL_WIDTH = 40
+export const LINE_WIDTH = 1
+
+/** Spazio orizzontale che non va alle colonne ridimensionabili: barra di icone, due linee di separazione e
+ *  larghezza minima dell'editor (240, come `minmax(240px, 1fr)` in App). */
+export const EDITOR_RESERVE = RAIL_WIDTH + 2 * LINE_WIDTH + 240
 
 /** Larghezze adattate alla finestra: se le colonne aperte non ci stanno (layout salvato su uno schermo più grande),
  *  si riducono in proporzione, mai sotto `MIN_WIDTH`. Le colonne chiuse restano com'erano. */
@@ -38,13 +42,13 @@ export function editorColumnShown(collapsed: ResizableCol[], hasContent: boolean
   return hasContent || COLS.every((c) => collapsed.includes(c))
 }
 
-/** Colonne della griglia di App: barra icone, poi ogni colonna (0px se chiusa) con la sua maniglia da 6px, poi
+/** Colonne della griglia di App: barra icone, poi ogni colonna (0px se chiusa) con la sua linea-maniglia, poi
  *  l'area dei file che prende lo spazio libero. Ad area chiusa lo spazio libero va all'ultima colonna aperta, la
  *  cui maniglia sparisce (non c'è niente da ridimensionare alla sua destra). */
 export function gridTemplate(widths: Record<ResizableCol, number>, collapsed: ResizableCol[], editorCol: boolean): string {
   const last = editorCol ? null : [...COLS].reverse().find((c) => !collapsed.includes(c))
-  const parts = COLS.flatMap((c) => (collapsed.includes(c) ? ['0px', '0px'] : c === last ? [FLEX, '0px'] : [`${widths[c]}px`, '6px']))
-  return ['46px', ...parts, ...(editorCol ? [FLEX] : [])].join(' ')
+  const parts = COLS.flatMap((c) => (collapsed.includes(c) ? ['0px', '0px'] : c === last ? [FLEX, '0px'] : [`${widths[c]}px`, `${LINE_WIDTH}px`]))
+  return [`${RAIL_WIDTH}px`, ...parts, ...(editorCol ? [FLEX] : [])].join(' ')
 }
 
 export function loadLayout(storage: Pick<Storage, 'getItem'> = localStorage): LayoutState {
