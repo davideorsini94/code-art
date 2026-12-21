@@ -7,7 +7,7 @@
   import { projectBranch, ptyKill, ptyPickCwd, ptyResize, ptySpawn, ptySpawnSsh, ptyWrite } from '../lib/ipc'
   import { UNTRUSTED } from '../lib/errors'
   import { PtyInbox } from '../lib/pty-inbox'
-  import { xtermFind, xtermTheme } from '../lib/theme'
+  import { xtermFind } from '../lib/theme'
   import { projectStore } from '../lib/stores/project.svelte'
   import { git } from '../lib/stores/git.svelte'
   import { editor } from '../lib/stores/editor.svelte'
@@ -19,6 +19,7 @@
   import { tooltip } from '../lib/tooltip'
   import FindBar from './FindBar.svelte'
   import { findZone } from '../lib/find/zones'
+  import { termOptions } from '../lib/terminal/options'
 
   type XTerm = import('@xterm/xterm').Terminal
   type Fit = import('@xterm/addon-fit').FitAddon
@@ -170,15 +171,7 @@
     let fit: Fit
     let search: Search
     try {
-      term = new m.Terminal({
-        theme: xtermTheme,
-        allowTransparency: true,
-        fontFamily: 'ui-monospace, Menlo, monospace',
-        fontSize: 12,
-        cursorBlink: true,
-        scrollback: 5000,
-        macOptionIsMeta: true,
-      })
+      term = new m.Terminal(termOptions)
       fit = new m.FitAddon()
       term.loadAddon(fit)
       term.loadAddon(
