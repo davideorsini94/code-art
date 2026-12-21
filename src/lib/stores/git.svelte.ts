@@ -292,6 +292,16 @@ export class GitStore {
   closePicker() {
     this.picker = null
   }
+
+  /** Menu dei repository del widget branch (barra in alto e barra di stato), con più repository nel progetto. */
+  reposOpen = $state(false)
+
+  /** Widget branch: con più repository apre il menu dei repository, altrimenti il selettore di quello indicato. */
+  async openBranchWidget(repo: string | null) {
+    await this.ensure()
+    if (this.repos.length > 1) this.reposOpen = true
+    else this.openPicker('switch', repo ?? undefined)
+  }
 }
 
 export const git = new GitStore()

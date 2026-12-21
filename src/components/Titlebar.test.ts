@@ -9,6 +9,7 @@ vi.mock('../lib/ipc', () => ({
   gitRepos: vi.fn(async () => ['/Users/dev/demo']),
   gitStatus: vi.fn(async () => ({ root: '/Users/dev/demo', branch: 'main', upstream: null, ahead: 0, behind: 0, detached: false, merging: false, entries: [], truncated: false })),
   gitBranches: vi.fn(async () => [{ name: 'main', remote: false, current: true, upstream: null }]),
+  projectPickAndOpen: vi.fn(async () => {}),
 }))
 
 import Titlebar from './Titlebar.svelte'
@@ -35,19 +36,46 @@ afterEach(() => {
 })
 
 describe('Titlebar', () => {
-  it('no ⌘K pill on the welcome window (no project)', () => {
+  it('no search button on the welcome window (no project)', () => {
     render(Titlebar)
-    expect(screen.queryByText(/Cerca file, conversazioni, comandi/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cerca' })).toBeNull()
     cleanup()
     projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
     render(Titlebar)
-    expect(screen.getByText(/Cerca file, conversazioni, comandi/)).toBeTruthy()
+    expect(tipText(screen.getByRole('button', { name: 'Cerca' }))).toContain('⌘K')
+  })
+
+  it('widget progetto: iniziali, nome e un menu con rinomina, apri cartella e clona', async () => {
+    projectStore.project = { id: 'p', name: 'code-art', folders: ['/Users/dev/demo'] }
+    render(Titlebar)
+    const w = screen.getByRole('button', { name: 'Progetto code-art' })
+    expect(w.textContent).toContain('CA')
+    await fireEvent.click(w)
+    const items = screen.getAllByRole('menuitem').map((e) => e.textContent?.trim())
+    expect(items).toEqual(['Rinomina progetto', 'Apri cartella…', 'Clona da GitHub…'])
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Rinomina progetto' }))
+    expect(screen.getByLabelText('Nome del progetto')).toBeTruthy()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('più repository su branch diversi: il widget dice quanti sono', () => {
+    projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
+    projectStore.branch = 'main'
+    const prev = { repos: git.repos, status: git.status }
+    const st = (branch: string) => ({ root: '/r', branch, upstream: null, ahead: 0, behind: 0, detached: false, merging: false, entries: [], truncated: false })
+    git.repos = ['/Users/dev/demo/api', '/Users/dev/demo/web']
+    git.status = { '/Users/dev/demo/api': st('main'), '/Users/dev/demo/web': st('dev') }
+    render(Titlebar)
+    expect(screen.getByRole('button', { name: /2 repository/ })).toBeTruthy()
+    git.repos = prev.repos
+    git.status = prev.status
+    projectStore.branch = null
   })
 
   it('a rejected rename shows the error and keeps the old name', async () => {
     projectStore.project = { id: 'p', name: 'demo', folders: ['/Users/dev/demo'] }
     render(Titlebar)
-    await fireEvent.dblClick(screen.getByText('demo'))
+    await fireEvent.dblClick(screen.getByRole('button', { name: 'Progetto demo' }))
     const input = screen.getByLabelText('Nome del progetto')
     await fireEvent.input(input, { target: { value: 'nuovo' } })
     await fireEvent.keyDown(input, { key: 'Enter' })
