@@ -6,6 +6,7 @@ const LABELS: Record<string, string> = {
   seven_day: 'Settimana',
   seven_day_opus: 'Settimana (Opus)',
   seven_day_sonnet: 'Settimana (Sonnet)',
+  seven_day_overage_included: 'Settimana (Fable)', // in `/usage`: «Current week (Fable)»
 }
 
 /** Nome leggibile della finestra; uno sconosciuto si mostra com'è, senza trattini bassi. */

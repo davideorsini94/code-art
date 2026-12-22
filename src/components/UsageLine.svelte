@@ -41,10 +41,6 @@
 {/if}
 
 <style>
-  .usage.stacked { flex-direction: column; align-items: stretch; row-gap: 5px; }
-  .stacked .w { display: grid; grid-template-columns: 62px minmax(0, 1fr) 34px auto; }
-  .stacked .bar { width: auto; }
-  .stacked .pct { text-align: right; }
   .usage { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; font-size: 11px; color: var(--faint); white-space: nowrap; }
   .w { display: inline-flex; align-items: center; gap: 6px; }
   .name { color: var(--dim); }
@@ -55,5 +51,12 @@
   .full .bar span { background: var(--err); }
   .full .pct, .full .name { color: var(--err); }
   .pct { font-variant-numeric: tabular-nums; color: var(--dim); }
+  /* colonne condivise tra le righe: il nome prende lo spazio che gli serve (fino a metà, poi «…») e la barra il resto */
+  .usage.stacked { display: grid; grid-template-columns: fit-content(50%) minmax(16px, 1fr) auto auto; gap: 5px 6px; }
+  .stacked .w { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .stacked .name { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .stacked .bar { grid-column: 2; width: auto; }
+  .stacked .pct { grid-column: 3; text-align: right; }
+  .stacked .left { grid-column: 4; text-align: right; }
   @media (prefers-reduced-motion: no-preference) { .bar span { transition: width var(--dur); } }
 </style>

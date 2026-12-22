@@ -8,6 +8,7 @@ describe('usage', () => {
     expect(windowLabel('five_hour')).toBe('5 ore')
     expect(windowLabel('seven_day')).toBe('Settimana')
     expect(windowLabel('seven_day_opus')).toBe('Settimana (Opus)')
+    expect(windowLabel('seven_day_overage_included')).toBe('Settimana (Fable)')
     expect(windowLabel('one_month')).toBe('one month')
   })
   it('formats the time left to the reset', () => {
