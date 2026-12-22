@@ -303,6 +303,12 @@ impl Engine {
         ClaudeCheck { found: path.is_some(), version, path: path.map(|p| p.to_string_lossy().into_owned()) }
     }
 
+    /// Modelli offerti dalla CLI installata ora (come `/model`), senza avviare una conversazione.
+    pub fn models(&self) -> Option<serde_json::Value> {
+        let claude = self.claude_path()?;
+        super::models::fetch_models(&claude, &self.0.launch.env, &std::env::temp_dir(), super::models::MODELS_TIMEOUT)
+    }
+
     pub fn is_running(&self, session_id: &str) -> bool {
         lock(&self.0.convs).contains_key(session_id)
     }

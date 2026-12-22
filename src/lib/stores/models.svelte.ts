@@ -1,3 +1,4 @@
+import { claudeModels } from '../ipc'
 import type { ModelInfo } from '../types'
 
 const KEY = 'codeart.models'
@@ -14,6 +15,12 @@ class ModelsStore {
     } catch {
       /* storage non disponibile: resta in memoria */
     }
+  }
+
+  /** All'avvio: l'elenco della CLI installata ora (può essere stata aggiornata). Senza risposta resta quello salvato. */
+  async refresh() {
+    const list = sanitizeModels(await claudeModels().catch(() => null))
+    if (list.length) this.set(list)
   }
 }
 

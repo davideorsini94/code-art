@@ -254,6 +254,7 @@ Effetti: F = file, P = processi, R = rete (nessun comando fa richieste di rete p
 | `conv_history` | `sessionId` | UUID; conversazione del progetto | finestra | F (sola lettura) |
 | `conv_search` | `query` | 2–200 caratteri; tempo massimo 3 s | finestra | F (sola lettura) |
 | `claude_check` | — | — | globale | P (`claude --version`) |
+| `claude_models` | — | — | globale | P (`claude -p` con la sola richiesta `initialize`: niente messaggi, hook, server MCP, strumenti né sessione salvata) |
 | `conv_start` | `projectId`, `opts` | coincide con la finestra; `model` (`valid_model`: niente spazi né `-` iniziale), `permissionMode` in whitelist; progetto fidato | finestra | P (`claude`), R |
 | `conv_send` | `sessionId`, `text`, `imagePaths` | UUID; del progetto; fidato; ≤ 10 immagini, ≤ 20 MB l'una e 30 MB in tutto, solo png/jpg/gif/webp canonicalizzate dentro la cartella immagini dell'app o del progetto | finestra | P, F (lettura immagini) |
 | `conv_answer` | `sessionId`, `requestId`, `choice` | del progetto; richiesta ancora aperta; scelta ammessa per il tipo (domande: testo per una domanda, oppure oggetto JSON con una risposta per ogni domanda e nessuna domanda sconosciuta) | finestra | P (stdin di `claude`) |

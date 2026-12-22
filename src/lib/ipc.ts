@@ -70,6 +70,8 @@ export const convHistory = (sessionId: string) => invoke<ChatItem[]>('conv_histo
 // ---- motore conversazioni ----
 import type { ClaudeCheck, ClaudeEvent, ConvDeleteOutcome, ConvStartOpts } from './types'
 export const claudeCheck = () => invoke<ClaudeCheck>('claude_check')
+/** Modelli della CLI installata (dati grezzi, da `sanitizeModels`); null se manca o non risponde. */
+export const claudeModels = () => invoke<unknown>('claude_models')
 export const convStart = (projectId: string, opts: ConvStartOpts = {}) => invoke<string>('conv_start', { projectId, opts })
 /** `filePaths`: allegati (immagini, PDF, testo, altri file), che il motore trasforma in blocchi del messaggio. */
 export const convSend = (sessionId: string, text: string, filePaths: string[] = []) =>

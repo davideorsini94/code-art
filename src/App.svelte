@@ -28,6 +28,7 @@
   import { editorSetDirty, projectPickAndOpen } from './lib/ipc'
   import { editor } from './lib/stores/editor.svelte'
   import { search } from './lib/stores/search.svelte'
+  import { models } from './lib/stores/models.svelte'
   import { guardWindowDrops } from './lib/dropguard'
   import { onMount, untrack } from 'svelte'
   import { onFindKey } from './lib/find/zones'
@@ -64,6 +65,7 @@
       void conversations.start(p.id)
       void browser.start(p.id)
       void limits.start(p.id)
+      void models.refresh()
       // scorciatoie dal menu nativo (valgono anche con la tastiera in una pagina del browser interno)
       void listenProject<MenuKey>('menu:key', p.id, (ev) => runMenuKey(ev.payload)).then((u) => (unlistenMenu = u))
       void ssh.init()
