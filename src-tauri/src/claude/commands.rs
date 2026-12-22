@@ -25,6 +25,13 @@ pub async fn claude_check(app: AppHandle) -> Result<ClaudeCheck> {
     tauri::async_runtime::spawn_blocking(move || engine.claude_check()).await.map_err(|e| e.to_string())
 }
 
+/// Elenco dei modelli della CLI, per aggiornare il selettore all'avvio; `null` se la CLI manca o non risponde.
+#[tauri::command]
+pub async fn claude_models(app: AppHandle) -> Result<Option<serde_json::Value>> {
+    let engine = app.state::<Engine>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || engine.models()).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn conv_start(app: AppHandle, window: Webview, project_id: String, opts: Option<StartOpts>) -> Result<String> {
     with_engine(app, window, move |e, pid| {

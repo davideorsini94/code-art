@@ -191,6 +191,7 @@ pub fn run() {
             claude::sessions::conv_history,
             claude::sessions::conv_search,
             claude::commands::claude_check,
+            claude::commands::claude_models,
             claude::commands::conv_start,
             claude::commands::conv_send,
             claude::commands::conv_edit,
