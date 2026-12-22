@@ -28,4 +28,42 @@ describe('models store', () => {
     await models.refresh()
     expect(models.list.map((m) => m.displayName)).toEqual(['Opus 5.6'])
   })
+
+  it('start refreshes at once, every 15 minutes and on window focus (at most every 2 minutes), until stop', async () => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    try {
+      const { models } = await import('./models.svelte')
+      ipc.claudeModels.mockReset().mockResolvedValue(null)
+      const min = (n: number) => vi.advanceTimersByTimeAsync(n * 60_000)
+      const focus = () => window.dispatchEvent(new Event('focus'))
+      models.start()
+      expect(ipc.claudeModels).toHaveBeenCalledTimes(1)
+      await min(1)
+      focus() // troppo presto
+      expect(ipc.claudeModels).toHaveBeenCalledTimes(1)
+      await min(2)
+      focus()
+      expect(ipc.claudeModels).toHaveBeenCalledTimes(2)
+      await min(12) // 15 minuti dall'avvio
+      expect(ipc.claudeModels).toHaveBeenCalledTimes(3)
+      models.stop()
+      await min(60)
+      focus()
+      expect(ipc.claudeModels).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refresh leaves an unchanged list alone', async () => {
+    vi.resetModules()
+    const { models } = await import('./models.svelte')
+    const m = { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6', description: 'x' }
+    models.set([m])
+    const before = models.list
+    ipc.claudeModels.mockReset().mockResolvedValue([{ ...m }])
+    await models.refresh()
+    expect(models.list).toBe(before)
+  })
 })

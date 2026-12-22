@@ -65,7 +65,7 @@
       void conversations.start(p.id)
       void browser.start(p.id)
       void limits.start(p.id)
-      void models.refresh()
+      models.start()
       // scorciatoie dal menu nativo (valgono anche con la tastiera in una pagina del browser interno)
       void listenProject<MenuKey>('menu:key', p.id, (ev) => runMenuKey(ev.payload)).then((u) => (unlistenMenu = u))
       void ssh.init()
@@ -75,6 +75,7 @@
       chat.stop()
       conversations.stop()
       browser.stop()
+      models.stop()
       limits.stop()
       unlistenMenu?.()
     }
