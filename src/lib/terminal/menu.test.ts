@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildNewMenu, normalizeCustom, onlyPrimary, parentDir, slotToIndex } from './menu'
+import { buildNewMenu, normalizeCustom, onlyPrimary, parentDir } from './menu'
 
 const folders = ['/Users/dev/app', '/Users/dev/lib']
 
@@ -49,15 +49,5 @@ describe('normalizeCustom', () => {
     expect(normalizeCustom('  api  ')).toBe('api')
     expect(normalizeCustom('   ')).toBeNull()
     expect(normalizeCustom('')).toBeNull()
-  })
-})
-
-describe('slotToIndex', () => {
-  it('converts an insertion slot into the final index', () => {
-    expect(slotToIndex(0, 2)).toBe(0)
-    expect(slotToIndex(0, 3)).toBe(0)
-    expect(slotToIndex(2, 0)).toBe(1)
-    expect(slotToIndex(2, 3)).toBe(2)
-    expect(slotToIndex(2, 1)).toBe(1)
   })
 })

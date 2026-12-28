@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Conversation } from '../types'
-import { activeCount, removeConversation, sortConversations, upsertConversation, waitingCount, WINDOW_THRESHOLD, windowRange } from './order'
+import { activeCount, applyOrder, loadOrder, saveOrder, removeConversation, sortConversations, upsertConversation, waitingCount, WINDOW_THRESHOLD, windowRange } from './order'
 
 const mk = (sessionId: string, status: Conversation['status'], lastActivity: number, extra: Partial<Conversation> = {}): Conversation => ({
   sessionId, projectId: 'p', cwd: '/Users/dev/app', title: sessionId, prevTitle: null, titleChangedAt: null, titleLocked: false,
@@ -75,5 +75,27 @@ describe('rimozione', () => {
     expect(removeConversation(list, 'b').map((c) => c.sessionId)).toEqual(['a', 'c', 'z'])
     expect(list).toHaveLength(4)
     expect(removeConversation(list, 'nessuna')).toHaveLength(4)
+  })
+})
+
+describe('ordine scelto a mano', () => {
+  const ids = (l: Conversation[]) => l.map((c) => c.sessionId)
+  const list = [mk('a', 'idle', 3), mk('b', 'idle', 2), mk('c', 'idle', 1)]
+  it('segue l\'ordine scelto, qualunque sia lo stato; le nuove stanno in cima; senza ordine resta quello automatico', () => {
+    expect(ids(applyOrder(list, ['c', 'a', 'b']))).toEqual(['c', 'a', 'b'])
+    expect(ids(applyOrder([mk('n', 'idle', 9), ...list], ['c', 'sparita', 'a', 'b']))).toEqual(['n', 'c', 'a', 'b'])
+    expect(ids(applyOrder(list, null))).toEqual(['a', 'b', 'c'])
+  })
+  it('si salva per progetto e si toglie; dati rovinati = automatico', () => {
+    const mem = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) })
+    saveOrder('p', ['b', 'a'])
+    expect(loadOrder('p')).toEqual(['b', 'a'])
+    expect(loadOrder('altro')).toBeNull()
+    saveOrder('p', null)
+    expect(loadOrder('p')).toBeNull()
+    mem.set('codeart.convorder.p', '{rotto')
+    expect(loadOrder('p')).toBeNull()
+    vi.unstubAllGlobals()
   })
 })

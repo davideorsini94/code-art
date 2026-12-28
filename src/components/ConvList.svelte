@@ -6,6 +6,7 @@
   import { windowRange, WINDOW_THRESHOLD } from '../lib/conv/order'
   import ConvCard from './ConvCard.svelte'
   import { tooltip } from '../lib/tooltip'
+  import { sortable } from '../lib/sortable'
   import { projectStore } from '../lib/stores/project.svelte'
   import { UNTRUSTED_HINT } from '../lib/conv/labels'
 
@@ -15,7 +16,7 @@
   const GAP = 8
   const ROW = CARD + GAP
   const MENU_W = 170
-  const MENU_H = 140
+  const MENU_H = 170
 
   let now = $state(Date.now())
   let renamingId = $state<string | null>(null)
@@ -62,20 +63,20 @@
   </div>
   {#if conversations.notice}<p class="empty" role="status">{conversations.notice}</p>{/if}
   {#if conversations.error}<p class="err" role="alert">{conversations.error}</p>{/if}
-  <div class="scroll" use:measure onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+  <div class="scroll" use:measure use:sortable={{ axis: 'y', disabled: conversations.showArchived, onmove: (id, before) => conversations.move(id, before) }} onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
     {#if list.length === 0}
       <p class="empty">{conversations.showArchived ? 'Nessuna conversazione archiviata.' : 'Nessuna conversazione. Premi “＋ nuova” per iniziare.'}</p>
     {:else if virtual}
       <div style:height="{list.length * ROW}px" style:position="relative">
         {#each visible as c, i (c.sessionId)}
-          <div class="row" style:position="absolute" style:top="{(range.start + i) * ROW}px" style:left="0" style:right="0">
+          <div class="row" data-sort={c.sessionId} style:position="absolute" style:top="{(range.start + i) * ROW}px" style:left="0" style:right="0">
             {@render card(c)}
           </div>
         {/each}
       </div>
     {:else}
       {#each list as c (c.sessionId)}
-        <div class="row">{@render card(c)}</div>
+        <div class="row" data-sort={c.sessionId}>{@render card(c)}</div>
       {/each}
     {/if}
   </div>
@@ -112,6 +113,9 @@
     <button role="menuitem" use:tooltip={menu.archived ? 'Rimetti la conversazione nell\'elenco principale' : 'Togli dall\'elenco senza eliminare'} onclick={() => { void conversations.archive(menu!.id, !menu!.archived); menu = null }}>
       {menu.archived ? 'Ripristina' : 'Archivia'}
     </button>
+    {#if conversations.order && !conversations.showArchived}
+      <button role="menuitem" use:tooltip={'Togli l\'ordine scelto trascinando: di nuovo prima chi ti aspetta, poi le più recenti'} onclick={() => { conversations.autoOrder(); menu = null }}>Ordine automatico</button>
+    {/if}
     <button role="menuitem" use:tooltip={'Elimina la conversazione (chiede conferma)'} onclick={() => { void conversations.delete(menu!.id); menu = null }}>Elimina…</button>
   </div>
 {/if}

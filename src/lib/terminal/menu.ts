@@ -33,8 +33,3 @@ export function normalizeCustom(text: string): string | null {
   const t = text.trim()
   return t === '' ? null : t
 }
-
-/** Posizione d'inserimento (0..n, tra le schede) → indice finale per `moveTab`. */
-export function slotToIndex(slot: number, from: number): number {
-  return slot > from ? slot - 1 : slot
-}

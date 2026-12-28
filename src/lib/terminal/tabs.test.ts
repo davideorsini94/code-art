@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { folderLabel, moveTab, tabTitle } from './tabs'
+import { folderLabel, tabTitle } from './tabs'
 
 const folders = ['/Users/dev/app', '/Users/dev/lib/core']
 
@@ -28,18 +28,5 @@ describe('tabTitle', () => {
   })
   it('treats an empty custom name as automatic', () => {
     expect(tabTitle({ cwd: '/Users/dev/app', branch: 'dev', custom: '' }, folders)).toBe('app · dev')
-  })
-})
-
-describe('moveTab', () => {
-  it('moves forward', () => expect(moveTab([1, 2, 3, 4], 0, 2)).toEqual([2, 3, 1, 4]))
-  it('moves backward', () => expect(moveTab([1, 2, 3, 4], 3, 1)).toEqual([1, 4, 2, 3]))
-  it('returns an unchanged copy when out of range or same index', () => {
-    const l = [1, 2, 3]
-    for (const [f, t] of [[-1, 1], [0, 3], [5, 0], [1, 1]]) {
-      const r = moveTab(l, f, t)
-      expect(r).toEqual(l)
-      expect(r).not.toBe(l)
-    }
   })
 })

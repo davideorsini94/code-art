@@ -81,3 +81,12 @@
     transition: none !important;
   }
 }
+
+/* riordino con il trascinamento (src/lib/sortable.ts): elemento preso e linea dove cadrà */
+[data-sort] { position: relative; }
+[data-sort][data-dragging] { opacity: 0.45; }
+[data-sort][data-drop]::after { content: ''; position: absolute; z-index: 2; background: var(--accent); border-radius: 1px; pointer-events: none; }
+[data-sort][role='tab'][data-drop]::after { top: 3px; bottom: 3px; left: 0; width: 2px; }
+[data-sort][role='tab'][data-drop='after']::after { left: auto; right: 0; }
+[data-sort]:not([role='tab'])[data-drop]::after { left: 4px; right: 4px; top: 0; height: 2px; }
+[data-sort]:not([role='tab'])[data-drop='after']::after { top: auto; bottom: 0; }

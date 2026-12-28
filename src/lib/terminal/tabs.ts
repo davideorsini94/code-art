@@ -10,13 +10,3 @@ export function tabTitle(t: { cwd: string; branch: string | null; custom: string
   const label = folderLabel(t.cwd, folders)
   return t.branch ? `${label} · ${t.branch}` : label
 }
-
-/** Nuovo array con l'elemento `from` spostato in `to`; indici non validi lasciano la lista invariata. */
-export function moveTab<T>(list: T[], from: number, to: number): T[] {
-  const out = [...list]
-  const ok = (i: number) => Number.isInteger(i) && i >= 0 && i < list.length
-  if (!ok(from) || !ok(to) || from === to) return out
-  const [item] = out.splice(from, 1)
-  out.splice(to, 0, item)
-  return out
-}

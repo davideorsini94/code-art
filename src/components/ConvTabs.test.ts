@@ -55,4 +55,19 @@ describe('ConvTabs', () => {
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Nuova conversazione', 'Nuova conversazione'])
     expect(screen.getAllByLabelText('Chiudi Nuova conversazione')).toHaveLength(2)
   })
+
+  it('trascinando una scheda se ne cambia il posto e l\'ordine resta salvato', async () => {
+    conversations.all = [mk('a', 'Fatture'), mk('b', 'Login')]
+    conversations.tabs = ['a', 'b']
+    render(ConvTabs)
+    screen.getAllByRole('tab').forEach((t, i) => {
+      t.getBoundingClientRect = () => ({ left: i * 100, right: i * 100 + 100, width: 100, top: 0, bottom: 20, height: 20, x: i * 100, y: 0, toJSON() {} }) as DOMRect
+    })
+    screen.getByRole('tablist').getBoundingClientRect = () => ({ left: 0, right: 300, width: 300, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON() {} }) as DOMRect
+    await fireEvent.pointerDown(screen.getAllByRole('tab')[0], { button: 0, clientX: 50, clientY: 5 })
+    await fireEvent.pointerMove(window, { clientX: 190, clientY: 5 })
+    await fireEvent.pointerUp(window, { clientX: 190, clientY: 5 })
+    expect(conversations.tabs).toEqual(['b', 'a'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Login', 'Fatture'])
+  })
 })
