@@ -5,6 +5,7 @@
   import { projectStore } from '../lib/stores/project.svelte'
   import { STATUS_TIP, UNTRUSTED_HINT, convTitle } from '../lib/conv/labels'
   import { tooltip } from '../lib/tooltip'
+  import { sortable } from '../lib/sortable'
 
   const untrusted = $derived(projectStore.untrusted.length > 0)
   let bar = $state<HTMLDivElement>()
@@ -20,13 +21,15 @@
   })
 </script>
 
-<div class="tabs" role="tablist" aria-label="Conversazioni aperte" bind:this={bar}>
+<div class="tabs" role="tablist" aria-label="Conversazioni aperte" bind:this={bar}
+  use:sortable={{ axis: 'x', onmove: (id, before) => conversations.moveTab(id, before) }}>
   {#each conversations.openConvs as c (c.sessionId)}
     {@const on = c.sessionId === conversations.activeId}
     <div
       class="tab"
       class:on
       data-id={c.sessionId}
+      data-sort={c.sessionId}
       role="tab"
       aria-selected={on}
       tabindex="0"

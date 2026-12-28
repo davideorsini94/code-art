@@ -10,6 +10,34 @@ export function sortConversations(list: Conversation[], archivedOnly = false): C
     .sort((a, b) => RANK[a.status] - RANK[b.status] || b.lastActivity - a.lastActivity)
 }
 
+/** Applica l'ordine scelto a mano a un elenco già ordinato: le conversazioni che non ne fanno parte (nuove) restano in
+ *  cima, nell'ordine automatico. `null` = solo ordine automatico. */
+export function applyOrder(sorted: Conversation[], order: string[] | null): Conversation[] {
+  if (!order) return sorted
+  const at = new Map(order.map((id, i) => [id, i]))
+  return [...sorted].sort((a, b) => (at.get(a.sessionId) ?? -1) - (at.get(b.sessionId) ?? -1))
+}
+
+const orderKey = (projectId: string) => `codeart.convorder.${projectId}`
+
+export function loadOrder(projectId: string): string[] | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(orderKey(projectId)) ?? 'null')
+    return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : null
+  } catch {
+    return null
+  }
+}
+
+export function saveOrder(projectId: string, order: string[] | null): void {
+  try {
+    if (order) localStorage.setItem(orderKey(projectId), JSON.stringify(order))
+    else localStorage.removeItem(orderKey(projectId))
+  } catch {
+    /* storage non disponibile: l'ordine resta solo in memoria */
+  }
+}
+
 export const waitingCount = (list: Conversation[]): number => list.filter((c) => !c.archived && c.status === 'waiting').length
 
 /** Conversazioni "attive" = working + waiting (non archiviate). */

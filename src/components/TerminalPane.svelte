@@ -14,9 +14,10 @@
   import { ssh } from '../lib/stores/ssh.svelte'
   import { terminals } from '../lib/stores/terminals.svelte'
   import { relativeToFolders } from '../lib/conv/paths'
-  import { folderLabel, moveTab, tabTitle } from '../lib/terminal/tabs'
-  import { buildNewMenu, normalizeCustom, onlyPrimary, slotToIndex, type NewMenuItem } from '../lib/terminal/menu'
+  import { folderLabel, tabTitle } from '../lib/terminal/tabs'
+  import { buildNewMenu, normalizeCustom, onlyPrimary, type NewMenuItem } from '../lib/terminal/menu'
   import { tooltip } from '../lib/tooltip'
+  import { moveBefore, sortable } from '../lib/sortable'
   import FindBar from './FindBar.svelte'
   import { findZone } from '../lib/find/zones'
   import { termOptions } from '../lib/terminal/options'
@@ -360,22 +361,9 @@
   }
 
   // ---- riordino ----
-  let dragKey = $state<number | null>(null)
-  let dropSlot = $state<number | null>(null)
-
-  function dragOver(e: DragEvent, i: number) {
-    if (dragKey === null) return
-    e.preventDefault()
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    dropSlot = i + (e.clientX > r.left + r.width / 2 ? 1 : 0)
-  }
-
-  function drop(e: DragEvent) {
-    e.preventDefault()
-    const from = tabs.findIndex((t) => t.key === dragKey)
-    if (from >= 0 && dropSlot !== null) tabs = moveTab(tabs, from, slotToIndex(dropSlot, from))
-    dragKey = dropSlot = null
+  function moveTab(id: string, before: string | null) {
+    const keys = moveBefore(tabs.map((t) => String(t.key)), id, before)
+    tabs = keys.map((k) => tabs.find((t) => String(t.key) === k)!)
   }
 
   // ---- menu ＋ ----
@@ -449,15 +437,13 @@
 
 <div class="term-pane" use:findZone={openFind}>
   <!-- svelte-ignore a11y_interactive_supports_focus (le schede sono focalizzabili) -->
-  <div class="tabs" role="tablist" ondragleave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dropSlot = null }}>
-    {#each tabs as t, i (t.key)}
-      <div class="tab" class:on={t.key === active} class:dead={t.exited} class:drop-before={dropSlot === i} class:drop-after={dropSlot === tabs.length && i === tabs.length - 1} class:dragging={dragKey === t.key}
-        role="tab" use:tooltip={hint(t)} aria-selected={t.key === active} tabindex="0" draggable={renaming?.key !== t.key}
+  <div class="tabs" role="tablist" use:sortable={{ axis: 'x', onmove: moveTab }}>
+    {#each tabs as t (t.key)}
+      <div class="tab" class:on={t.key === active} class:dead={t.exited} data-sort={t.key}
+        role="tab" use:tooltip={hint(t)} aria-selected={t.key === active} tabindex="0"
         onclick={() => select(t.key)} onkeydown={(e) => e.target === e.currentTarget && e.key === 'Enter' && select(t.key)}
         onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => { if (e.button === 1) { e.preventDefault(); void close(t.key) } }}
-        ondblclick={(e) => !(e.target as HTMLElement).closest('.x') && startRename(t)}
-        ondragstart={(e) => { dragKey = t.key; e.dataTransfer?.setData('application/x-codeart-tab', String(t.key)); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move' }}
-        ondragover={(e) => dragOver(e, i)} ondrop={drop} ondragend={() => (dragKey = dropSlot = null)}>
+        ondblclick={(e) => !(e.target as HTMLElement).closest('.x') && startRename(t)}>
         {#if renaming?.key === t.key}
           <input class="rename" aria-label="Nome del terminale" bind:value={renaming.text} use:focusSelect
             onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()}
@@ -507,9 +493,6 @@
   .x:hover, .plus:hover { background: var(--glass2); color: var(--txt); }
   .host { position: relative; flex: 1; min-height: 0; padding: 4px 8px 6px; }
   .host :global(.term) { position: absolute; inset: 4px 8px 6px; }
-  .tab.dragging { opacity: 0.5; }
-  .tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
-  .tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
   .rename { width: 120px; height: 20px; box-sizing: border-box; background: var(--glass2); color: var(--txt); border: 1px solid var(--accent); border-radius: 5px; font: inherit; outline: none; padding: 0 4px; }
   .err { margin: 4px 10px; color: var(--wait); font-size: 12px; }
   .menu { position: fixed; z-index: 90; min-width: 200px; max-width: 320px; padding: 4px; display: flex; flex-direction: column; }

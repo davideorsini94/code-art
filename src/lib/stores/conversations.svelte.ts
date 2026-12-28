@@ -3,7 +3,8 @@ import { listenProject } from '../events'
 import { convArchive, convDelete, convList, convMarkViewed, convRename, convStart, convUnlockTitle } from '../ipc'
 import { errorText, UNTRUSTED } from '../errors'
 import { projectStore } from './project.svelte'
-import { activeCount, removeConversation, sortConversations, upsertConversation, waitingCount } from '../conv/order'
+import { activeCount, applyOrder, loadOrder, removeConversation, saveOrder, sortConversations, upsertConversation, waitingCount } from '../conv/order'
+import { moveBefore } from '../sortable'
 import { clearDraft } from '../conv/draft'
 import type { Conversation } from '../types'
 import { closeTab, loadTabs, openTab, pruneTabs, saveTabs } from '../conv/tabs'
@@ -17,6 +18,8 @@ class ConversationStore {
   activeId = $state<string | null>(null)
   /** Conversazioni aperte come schede, in ordine; ricordate per progetto. */
   tabs = $state<string[]>([])
+  /** Ordine dell'elenco scelto trascinando (sessionId), ricordato per progetto; `null` = automatico. */
+  order = $state<string[] | null>(null)
   showArchived = $state(false)
   error = $state<string | null>(null)
   /** Avviso non bloccante (es. eliminata ma con un residuo in `~/.claude`). */
@@ -31,7 +34,7 @@ class ConversationStore {
   private generation = 0
   private noticeTimer: ReturnType<typeof setTimeout> | null = null
 
-  list = $derived(sortConversations(this.all, this.showArchived))
+  list = $derived(applyOrder(sortConversations(this.all, this.showArchived), this.showArchived ? null : this.order))
   waiting = $derived(waitingCount(this.all))
   active = $derived(activeCount(this.all))
   /** Le conversazioni delle schede aperte, nell'ordine delle schede. */
@@ -44,6 +47,7 @@ class ConversationStore {
     if (this.projectId !== projectId) {
       this.tabs = []
       this.activeId = null
+      this.order = loadOrder(projectId)
     }
     this.projectId = projectId
     const gen = ++this.generation
@@ -98,6 +102,27 @@ class ConversationStore {
 
   private saveTabs() {
     if (this.projectId) saveTabs(this.projectId, { tabs: this.tabs, activeId: this.activeId })
+  }
+
+  /** Sposta la scheda prima di `before` (`null` = in fondo). */
+  moveTab(id: string, before: string | null) {
+    this.tabs = moveBefore(this.tabs, id, before)
+    this.saveTabs()
+  }
+
+  /** Sposta la conversazione nell'elenco: da qui in poi l'ordine è quello scelto, non più per stato e attività. */
+  move(id: string, before: string | null) {
+    this.setOrder(moveBefore(this.list.map((c) => c.sessionId), id, before))
+  }
+
+  /** Torna all'ordine automatico. */
+  autoOrder() {
+    this.setOrder(null)
+  }
+
+  private setOrder(order: string[] | null) {
+    this.order = order
+    if (this.projectId) saveOrder(this.projectId, order)
   }
 
   /** Chiude la scheda (la conversazione resta nell'elenco e Claude non si ferma). */

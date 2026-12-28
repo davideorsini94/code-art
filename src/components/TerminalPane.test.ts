@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ctl = vi.hoisted(() => ({ failTerm: false, cleared: 0, writes: [] as unknown[], search: [] as { findNext: ReturnType<typeof vi.fn>; findPrevious: ReturnType<typeof vi.fn>; clearDecorations: ReturnType<typeof vi.fn>; emit: (r: { resultIndex: number; resultCount: number }) => void }[] }))
@@ -178,13 +178,13 @@ describe('TerminalPane', () => {
     render(TerminalPane, { visible: true })
     await waitFor(() => expect(tabs()).toHaveLength(2))
     const [a, b] = tabs()
-    const rect = { left: 0, width: 100, right: 100, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON() {} }
-    b.getBoundingClientRect = () => rect as DOMRect
-    await fireEvent.dragStart(a)
-    const over = createEvent.dragOver(b)
-    Object.defineProperty(over, 'clientX', { value: 90 }) // jsdom non conosce DragEvent
-    await fireEvent(b, over)
-    await fireEvent.drop(b)
+    const rect = (left: number, width: number) => () => ({ left, width, right: left + width, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON() {} }) as DOMRect
+    a.getBoundingClientRect = rect(0, 100)
+    b.getBoundingClientRect = rect(100, 100)
+    screen.getByRole('tablist').getBoundingClientRect = rect(0, 300)
+    await fireEvent.pointerDown(a, { button: 0, clientX: 50, clientY: 5 })
+    await fireEvent.pointerMove(window, { clientX: 280, clientY: 5 }) // anche nello spazio vuoto dopo l'ultima
+    await fireEvent.pointerUp(window, { clientX: 280, clientY: 5 })
     await waitFor(() => expect(tabs().map((t) => t.textContent)).toEqual([expect.stringContaining('web'), expect.stringContaining('api')]))
   })
 
