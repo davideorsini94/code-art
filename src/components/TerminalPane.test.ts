@@ -181,6 +181,7 @@ describe('TerminalPane', () => {
     const rect = (left: number, width: number) => () => ({ left, width, right: left + width, top: 0, bottom: 20, height: 20, x: left, y: 0, toJSON() {} }) as DOMRect
     a.getBoundingClientRect = rect(0, 100)
     b.getBoundingClientRect = rect(100, 100)
+    ;[a, b].forEach((t, i) => Object.defineProperties(t, { offsetLeft: { value: i * 100 }, offsetWidth: { value: 100 } }))
     screen.getByRole('tablist').getBoundingClientRect = rect(0, 300)
     await fireEvent.pointerDown(a, { button: 0, clientX: 50, clientY: 5 })
     await fireEvent.pointerMove(window, { clientX: 280, clientY: 5 }) // anche nello spazio vuoto dopo l'ultima
