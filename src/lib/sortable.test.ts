@@ -32,6 +32,7 @@ describe('sortable', () => {
     document.body.append(box)
     ;['a', 'b', 'c'].forEach((id, i) => {
       el(id).getBoundingClientRect = rect(i * 100, 100)
+      Object.defineProperties(el(id), { offsetLeft: { value: i * 100 }, offsetWidth: { value: 100 } })
       el(id).addEventListener('click', onclick)
     })
     action = sortable(box, { axis: 'x', onmove })
@@ -41,19 +42,34 @@ describe('sortable', () => {
     box.remove()
   })
 
-  it('trascinando segna dove cade e al rilascio chiama onmove', () => {
+  it('trascinando l\'elemento si stacca, gli altri fanno posto e al rilascio chiama onmove', () => {
     at('pointerdown', el('a'), 50)
-    at('pointermove', window, 220)
+    at('pointermove', window, 190)
+    const ghost = document.querySelector<HTMLElement>('.sort-ghost')!
+    expect(ghost.style.transform).toBe('translateX(140px)')
+    expect(ghost.getAttribute('aria-hidden')).toBe('true')
     expect(el('a').hasAttribute('data-dragging')).toBe(true)
-    expect(el('c').getAttribute('data-drop')).toBe('before')
-    at('pointerup', window, 220)
+    expect(el('b').style.transform).toBe('translateX(-100px)')
+    expect(el('c').style.transform).toBe('')
+    at('pointermove', window, 90) // tornando indietro il posto si richiude
+    expect(el('b').style.transform).toBe('')
+    at('pointermove', window, 190)
+    at('pointerup', window, 190)
     expect(onmove).toHaveBeenCalledWith('a', 'c')
-    expect(box.querySelector('[data-drop],[data-dragging]')).toBeNull()
+    expect(el('b').style.transform).toBe('')
+    expect(document.querySelector('.sort-ghost,[data-dragging]')).toBeNull()
+  })
+  it('verso sinistra gli altri si spostano a destra; l\'elemento non esce dalla barra', () => {
+    at('pointerdown', el('c'), 250)
+    at('pointermove', window, -400)
+    expect(document.querySelector<HTMLElement>('.sort-ghost')!.style.transform).toBe('translateX(-200px)')
+    expect([el('a').style.transform, el('b').style.transform]).toEqual(['translateX(100px)', 'translateX(100px)'])
+    at('pointerup', window, -400)
+    expect(onmove).toHaveBeenCalledWith('c', 'a')
   })
   it('oltre l\'ultimo (anche fuori dalla barra) va in fondo', () => {
     at('pointerdown', el('a'), 50)
     at('pointermove', window, 900)
-    expect(el('c').getAttribute('data-drop')).toBe('after')
     at('pointerup', window, 900)
     expect(onmove).toHaveBeenCalledWith('a', null)
   })
@@ -77,6 +93,7 @@ describe('sortable', () => {
     at('pointerdown', el('a'), 50)
     at('pointermove', window, 220)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(document.querySelector('.sort-ghost')).toBeNull()
     at('pointerup', window, 220)
     at('pointerdown', box.querySelector('button')!, 50)
     at('pointermove', window, 220)
@@ -85,8 +102,8 @@ describe('sortable', () => {
     at('pointermove', window, 220)
     at('pointerup', window, 220)
     at('pointerdown', el('a'), 50)
-    at('pointermove', window, 120) // metà sinistra di b: è già lì
-    at('pointerup', window, 120)
+    at('pointermove', window, 90) // non ha ancora superato metà di b
+    at('pointerup', window, 90)
     expect(onmove).not.toHaveBeenCalled()
   })
   it('disabilitato non parte', () => {

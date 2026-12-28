@@ -29,7 +29,10 @@ it('trascinando una conversazione l\'ordine resta quello scelto; "Ordine automat
   conversations.all = [mk('a', 3), mk('b', 2), mk('c', 1)]
   render(ConvList)
   expect(order()).toEqual(['a', 'b', 'c'])
-  rows().forEach((r, i) => (r.getBoundingClientRect = rect(i * 108, 100)))
+  rows().forEach((r, i) => {
+    r.getBoundingClientRect = rect(i * 108, 100)
+    Object.defineProperties(r, { offsetTop: { value: i * 108 }, offsetHeight: { value: 100 } })
+  })
   rows()[0].parentElement!.getBoundingClientRect = rect(0, 600)
   await fireEvent.pointerDown(rows()[2], { button: 0, clientX: 20, clientY: 250 })
   await fireEvent.pointerMove(window, { clientX: 20, clientY: 40 })

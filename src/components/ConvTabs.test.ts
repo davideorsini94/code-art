@@ -61,6 +61,7 @@ describe('ConvTabs', () => {
     conversations.tabs = ['a', 'b']
     render(ConvTabs)
     screen.getAllByRole('tab').forEach((t, i) => {
+      Object.defineProperties(t, { offsetLeft: { value: i * 100 }, offsetWidth: { value: 100 } })
       t.getBoundingClientRect = () => ({ left: i * 100, right: i * 100 + 100, width: 100, top: 0, bottom: 20, height: 20, x: i * 100, y: 0, toJSON() {} }) as DOMRect
     })
     screen.getByRole('tablist').getBoundingClientRect = () => ({ left: 0, right: 300, width: 300, top: 0, bottom: 20, height: 20, x: 0, y: 0, toJSON() {} }) as DOMRect
